@@ -31,6 +31,126 @@ type Result<S, O extends PatchesOptions, F extends boolean> = O extends
     : [S, Updater<S>];
 
 /**
+ * An update that turned `base` into the state that it is stored under.
+ */
+interface Transition {
+  base: unknown;
+  patches: Patches;
+  inversePatches: Patches;
+  /**
+   * The order in which the updates ran.
+   */
+  id: number;
+}
+
+/**
+ * Keeps the patches of each update with the state that the update produced,
+ * instead of collecting them whenever React runs an update: React can run an
+ * update before the render that uses it (when an effect updates the state),
+ * run it twice (in Strict Mode), or run it again on another state (when it
+ * rebases an update in concurrent rendering).
+ */
+interface PatchesTracker {
+  /**
+   * The state of the last commit, which the patches of a render start from.
+   */
+  committed: unknown;
+  /**
+   * The update that produced each state, keyed by that state.
+   */
+  transitions: Map<unknown, Transition>;
+  lastId: number;
+}
+
+/**
+ * Stores the patches of an update under the state that it produced, and
+ * returns that state.
+ */
+function recordTransition(
+  tracker: PatchesTracker,
+  base: unknown,
+  [next, patches, inversePatches]: [unknown, Patches, Patches]
+) {
+  if (!Object.is(next, base)) {
+    tracker.lastId += 1;
+    tracker.transitions.set(next, {
+      base,
+      patches,
+      inversePatches,
+      id: tracker.lastId,
+    });
+  }
+  return next;
+}
+
+/**
+ * Returns the patches from the committed state to `state`, following the
+ * updates that produced `state` back to the committed state.
+ */
+function getPatches(
+  { committed, transitions }: PatchesTracker,
+  state: unknown
+): [Patches, Patches] {
+  const chain: Transition[] = [];
+  let current = state;
+  while (!Object.is(current, committed)) {
+    const transition = transitions.get(current);
+    // A chain cannot hold more updates than there are, unless it goes round
+    // a cycle of states.
+    if (!transition || chain.length === transitions.size) {
+      // No updates lead from the committed state to `state`, as when React
+      // rebased an update onto an older state: replace the whole state.
+      return [
+        [{ op: 'replace', path: [], value: state }],
+        [{ op: 'replace', path: [], value: committed }],
+      ];
+    }
+    chain.push(transition);
+    current = transition.base;
+  }
+  const patches: Patches = [];
+  const inversePatches: Patches = [];
+  for (let index = chain.length - 1; index >= 0; index -= 1) {
+    for (const patch of chain[index].patches) patches.push(patch);
+  }
+  for (const transition of chain) {
+    for (const patch of transition.inversePatches) inversePatches.push(patch);
+  }
+  return [patches, inversePatches];
+}
+
+/**
+ * Returns the patches from the committed state to `state` when
+ * `enablePatches` is set, and drops the updates that a commit no longer needs.
+ */
+function usePatches(
+  trackerRef: { current: PatchesTracker | null },
+  state: unknown,
+  enablePatches: unknown
+) {
+  if (trackerRef.current === null) {
+    trackerRef.current = {
+      committed: state,
+      transitions: new Map(),
+      lastId: 0,
+    };
+  }
+  const tracker = trackerRef.current;
+  const { lastId } = tracker;
+  useEffect(() => {
+    tracker.committed = state;
+    // Keep the updates that ran after this render, and those that start from
+    // the committed state, which a later render can still apply.
+    tracker.transitions.forEach((transition, next) => {
+      if (transition.id <= lastId && !Object.is(transition.base, state)) {
+        tracker.transitions.delete(next);
+      }
+    });
+  });
+  return enablePatches ? getPatches(tracker, state) : null;
+}
+
+/**
  * `useMutative` is a hook that is similar to `useState` but it uses `mutative` to handle the state updates.
  *
  *  @example
@@ -65,24 +185,7 @@ function useMutative<
    */
   options?: Options<O, F>
 ) {
-  const patchesRef = useRef<{
-    patches: Patches;
-    inversePatches: Patches;
-  }>({
-    patches: [],
-    inversePatches: [],
-  });
-  //#region support strict mode and concurrent features
-  const count = useRef(0);
-  const renderCount = useRef(0);
-  let currentCount = count.current;
-  useEffect(() => {
-    count.current = currentCount;
-    renderCount.current = currentCount;
-  });
-  currentCount += 1;
-  renderCount.current += 1;
-  //#endregion
+  const trackerRef = useRef<PatchesTracker | null>(null);
   const [state, setState] = useState(() =>
     typeof initialValue === 'function' ? initialValue() : initialValue
   );
@@ -97,41 +200,15 @@ function useMutative<
               typeof updater === 'object' && updater !== null
                 ? rawReturn(updater)
                 : updater;
-      const result = create(latest, updaterFn, options);
-      if (options?.enablePatches) {
-        // check render count, support strict mode and concurrent features
-        if (
-          renderCount.current === count.current ||
-          renderCount.current === count.current + 1
-        ) {
-          Array.prototype.push.apply(patchesRef.current.patches, result[1]);
-          // `inversePatches` should be in reverse order when multiple setState() executions
-          Array.prototype.unshift.apply(
-            patchesRef.current.inversePatches,
-            result[2]
-          );
-        }
-        return result[0];
-      }
-      return result;
+      const result: any = create(latest, updaterFn, options);
+      return options?.enablePatches
+        ? recordTransition(trackerRef.current!, latest, result)
+        : result;
     });
   }, []);
-  useEffect(() => {
-    if (options?.enablePatches) {
-      // Reset `patchesRef` when the component is rendered each time
-      patchesRef.current.patches = [];
-      patchesRef.current.inversePatches = [];
-    }
-  });
+  const patches = usePatches(trackerRef, state, options?.enablePatches);
   return (
-    options?.enablePatches
-      ? [
-          state,
-          updateState,
-          patchesRef.current.patches,
-          patchesRef.current.inversePatches,
-        ]
-      : [state, updateState]
+    patches ? [state, updateState, ...patches] : [state, updateState]
   ) as Result<InitialValue<S>, O, F>;
 }
 
@@ -242,24 +319,7 @@ function useMutativeReducer<
    */
   options?: Options<O, F>
 ): ReducerResult<S, A, O, F> {
-  const patchesRef = useRef<{
-    patches: Patches;
-    inversePatches: Patches;
-  }>({
-    patches: [],
-    inversePatches: [],
-  });
-  //#region support strict mode and concurrent features
-  const count = useRef(0);
-  const renderCount = useRef(0);
-  let currentCount = count.current;
-  useEffect(() => {
-    count.current = currentCount;
-    renderCount.current = currentCount;
-  });
-  currentCount += 1;
-  renderCount.current += 1;
-  //#endregion
+  const trackerRef = useRef<PatchesTracker | null>(null);
   const cachedReducer: any = useMemo(
     () => (state: any, action: any) => {
       const result: any = create(
@@ -267,22 +327,9 @@ function useMutativeReducer<
         (draft) => reducer(draft, action),
         options
       );
-      if (options?.enablePatches) {
-        // check render count, support strict mode and concurrent features
-        if (
-          renderCount.current === count.current ||
-          renderCount.current === count.current + 1
-        ) {
-          Array.prototype.push.apply(patchesRef.current.patches, result[1]);
-          // `inversePatches` should be in reverse order when multiple setState() executions
-          Array.prototype.unshift.apply(
-            patchesRef.current.inversePatches,
-            result[2]
-          );
-        }
-        return result[0];
-      }
-      return result;
+      return options?.enablePatches
+        ? recordTransition(trackerRef.current!, state, result)
+        : result;
     },
     [reducer]
   );
@@ -291,20 +338,9 @@ function useMutativeReducer<
     initializerArg as any,
     initializer as any
   );
-  useEffect(() => {
-    if (options?.enablePatches) {
-      // Reset `patchesRef` when the component is rendered each time
-      patchesRef.current.patches = [];
-      patchesRef.current.inversePatches = [];
-    }
-  });
-  return options?.enablePatches
-    ? ([
-        result[0],
-        result[1],
-        patchesRef.current.patches,
-        patchesRef.current.inversePatches,
-      ] as ReducerResult<S, A, O, F>)
+  const patches = usePatches(trackerRef, result[0], options?.enablePatches);
+  return patches
+    ? ([result[0], result[1], ...patches] as ReducerResult<S, A, O, F>)
     : result;
 }
 

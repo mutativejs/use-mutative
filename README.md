@@ -142,6 +142,8 @@ export function useCounterReducer() {
 
 Patches follow [JSON Patch](https://jsonpatch.com/), except that by default `path` is an array of keys and an array that gets shorter gets a `replace` patch of its `length`. Pass `enablePatches: { pathAsArray: false, arrayLengthAssignment: false }` to get JSON Pointer paths and a `remove` patch for each removed index instead.
 
+When an update in `startTransition()` is followed by a more urgent update of the same state, React renders the urgent update first, then applies it again after the transition update. The patches of that second render replace the whole state, with a `replace` patch of the root path `[]`.
+
 Since Mutative v2 (see the [migration guide](https://mutative.js.org/docs/advanced-guides/migration-v2#patches)):
 
 - The patches of a nested draft come before those of its parents, as in Immer. Applying them gives the same state as before, but tests that pin the patches of Mutative v1 may need new snapshots.
