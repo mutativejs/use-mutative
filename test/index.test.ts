@@ -666,6 +666,34 @@ describe('useMutative', () => {
     expect(patches).toEqual([{ op: 'replace', path: ['a'], value: 1 }]);
     expect(inversePatches).toEqual([{ op: 'replace', path: ['a'], value: 0 }]);
   });
+
+  it('[useMutative] with patches of an update during render', () => {
+    const { result, rerender } = renderHook(
+      ({ value }: { value: number }) => {
+        const [state, setState, patches, inversePatches] = useMutative(
+          { value: 0 },
+          { enablePatches: true }
+        );
+        // Store a prop in the state while rendering, as React suggests
+        // instead of an effect.
+        if (state.value !== value) {
+          setState((draft) => {
+            draft.value = value;
+          });
+        }
+        return [state, patches, inversePatches];
+      },
+      { initialProps: { value: 0 } }
+    );
+
+    rerender({ value: 1 });
+
+    expect(result.current).toEqual([
+      { value: 1 },
+      [{ op: 'replace', path: ['value'], value: 1 }],
+      [{ op: 'replace', path: ['value'], value: 0 }],
+    ]);
+  });
 });
 
 describe('useMutativeReducer', () => {
@@ -984,5 +1012,30 @@ describe('useMutativeReducer', () => {
 
     expect(commits.map(([state]) => state.cars.length)).toEqual([1, 0, 1]);
     expectPatchesBetweenCommits(commits);
+  });
+
+  it('[useMutativeReducer] with patches of a dispatch during render', () => {
+    const { result, rerender } = renderHook(
+      ({ cars }: { cars: number }) => {
+        const [state, dispatch, patches, inversePatches] = useMutativeReducer(
+          reducer,
+          initState,
+          undefined,
+          { enablePatches: true }
+        );
+        if (state.cars.length < cars) {
+          dispatch({ type: 'increment' });
+        }
+        return [state, patches, inversePatches] as const;
+      },
+      { initialProps: { cars: 1 } }
+    );
+
+    rerender({ cars: 2 });
+
+    const [state, patches, inversePatches] = result.current;
+    expect(state.cars).toHaveLength(2);
+    expect(apply(initState, patches)).toEqual(state);
+    expect(apply(state, inversePatches)).toEqual(initState);
   });
 });
