@@ -108,22 +108,39 @@ More detail about `use-mutative` can be found in [API docs](https://github.com/m
 
 ### Patches
 
-In some cases, you may want to get that patches from your update, we can pass `{ enablePatches: true }` options in `useMutative()` or `useMutativeReducer()`, that can provide you the ability to get that patches from pervious action.
+Use `{ enablePatches: true }` to get the patches and inverse patches produced by updates as the third and fourth tuple entries.
 
 ```tsx
-const [state, updateState, patches, inversePatches] = useMutative(initState, {
-  enablePatches: true,
-});
+import { useMutative } from 'use-mutative';
 
-const [state, dispatch, patches, inversePatches] = useMutativeReducer(
-  reducer,
-  initState,
-  initializer,
-  { enablePatches: true }
-);
+export function useCounter() {
+  const [state, updateState, patches, inversePatches] = useMutative(
+    { count: 0 },
+    { enablePatches: true }
+  );
+  return { state, updateState, patches, inversePatches };
+}
 ```
 
-patches format will follow https://jsonpatch.com/, but the `"path"` field be array structure.
+For `useMutativeReducer()`, pass `undefined` as the third argument if you don't need an initializer:
+
+```tsx
+import { useMutativeReducer } from 'use-mutative';
+
+export function useCounterReducer() {
+  const [state, dispatch, patches, inversePatches] = useMutativeReducer(
+    (draft: { count: number }, increment: number) => {
+      draft.count += increment;
+    },
+    { count: 0 },
+    undefined,
+    { enablePatches: true }
+  );
+  return { state, dispatch, patches, inversePatches };
+}
+```
+
+Patches follow [JSON Patch](https://jsonpatch.com/), but `path` is an array by default.
 
 Since Mutative v2 (see the [migration guide](https://mutative.js.org/docs/advanced-guides/migration-v2#patches)):
 
