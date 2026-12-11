@@ -14,6 +14,11 @@ function OnMount({ onMount }: { onMount: () => void }) {
 }
 
 /**
+ * Runs a test only with React 18 and later, which have `startTransition()`.
+ */
+const itWithTransitions = 'startTransition' in React ? it : it.skip;
+
+/**
  * Expects the patches of each commit to turn the state of the commit before it
  * into its state, and its inverse patches to turn its state back.
  */
@@ -565,6 +570,7 @@ describe('useMutative', () => {
 
   it('[useMutative] with patches of an update from a child effect in StrictMode', () => {
     const commits: any[][] = [];
+    let mounts = 0;
     function Counter() {
       const value = useMutative({ count: 0 }, { enablePatches: true });
       React.useEffect(() => {
@@ -572,56 +578,64 @@ describe('useMutative', () => {
       });
       const [, setState] = value;
       return React.createElement(OnMount, {
-        onMount: () =>
+        onMount: () => {
+          mounts += 1;
           setState((draft) => {
             draft.count += 1;
-          }),
+          });
+        },
       });
     }
     render(
       React.createElement(React.StrictMode, null, React.createElement(Counter))
     );
 
-    // Strict Mode runs the effects of a mount twice.
+    // Strict Mode runs the effects of a mount twice since React 18.
     const [state, , patches] = commits[commits.length - 1];
-    expect(state).toEqual({ count: 2 });
-    expect(patches).toEqual([
-      { op: 'replace', path: ['count'], value: 1 },
-      { op: 'replace', path: ['count'], value: 2 },
-    ]);
+    expect(state).toEqual({ count: mounts });
+    expect(patches).toEqual(
+      Array.from({ length: mounts }, (_, index) => ({
+        op: 'replace',
+        path: ['count'],
+        value: index + 1,
+      }))
+    );
     expectPatchesBetweenCommits(commits);
   });
 
-  it('[useMutative] with patches when a transition update is applied after a later update', () => {
-    const commits: any[][] = [];
-    const { result } = renderHook(() => {
-      const value = useMutative({ a: 0, b: 0 }, { enablePatches: true });
-      React.useEffect(() => {
-        commits.push(value);
+  itWithTransitions(
+    '[useMutative] with patches when a transition update is applied after a later update',
+    () => {
+      const commits: any[][] = [];
+      const { result } = renderHook(() => {
+        const value = useMutative({ a: 0, b: 0 }, { enablePatches: true });
+        React.useEffect(() => {
+          commits.push(value);
+        });
+        return value;
       });
-      return value;
-    });
 
-    act(() => {
-      React.startTransition(() =>
+      act(() => {
+        React.startTransition(() =>
+          result.current[1]((draft) => {
+            draft.a = 1;
+          })
+        );
         result.current[1]((draft) => {
-          draft.a = 1;
-        })
-      );
-      result.current[1]((draft) => {
-        draft.b = 1;
+          draft.b = 1;
+        });
       });
-    });
 
-    // React renders the later update first, then applies it again after the
-    // transition update.
-    expect(commits.map(([state]) => state)).toEqual([
-      { a: 0, b: 0 },
-      { a: 0, b: 1 },
-      { a: 1, b: 1 },
-    ]);
-    expectPatchesBetweenCommits(commits);
-  });
+      // React renders the later update first, then applies it again after the
+      // transition update.
+      expect(commits.map(([state]) => state)).toEqual([
+        { a: 0, b: 0 },
+        { a: 0, b: 1 },
+        { a: 1, b: 1 },
+      ]);
+      expectPatchesBetweenCommits(commits);
+    }
+  );
 
   it('[useMutative] with patches of updates that return to an earlier state', () => {
     const first = { count: 1 };
@@ -645,27 +659,32 @@ describe('useMutative', () => {
     expectPatchesBetweenCommits(commits);
   });
 
-  it('[useMutative] with patches of a transition update that waits for another state', () => {
-    const { result } = renderHook(() => [
-      useMutative({ a: 0 }, { enablePatches: true }),
-      useState(0),
-    ]);
+  itWithTransitions(
+    '[useMutative] with patches of a transition update that waits for another state',
+    () => {
+      const { result } = renderHook(() => [
+        useMutative({ a: 0 }, { enablePatches: true }),
+        useState(0),
+      ]);
 
-    act(() => {
-      React.startTransition(() =>
-        (result.current[0][1] as any)((draft: { a: number }) => {
-          draft.a = 1;
-        })
-      );
-      (result.current[1][1] as any)(1);
-    });
+      act(() => {
+        React.startTransition(() =>
+          (result.current[0][1] as any)((draft: { a: number }) => {
+            draft.a = 1;
+          })
+        );
+        (result.current[1][1] as any)(1);
+      });
 
-    const [[state, , patches, inversePatches], [count]] = result.current;
-    expect(state).toEqual({ a: 1 });
-    expect(count).toBe(1);
-    expect(patches).toEqual([{ op: 'replace', path: ['a'], value: 1 }]);
-    expect(inversePatches).toEqual([{ op: 'replace', path: ['a'], value: 0 }]);
-  });
+      const [[state, , patches, inversePatches], [count]] = result.current;
+      expect(state).toEqual({ a: 1 });
+      expect(count).toBe(1);
+      expect(patches).toEqual([{ op: 'replace', path: ['a'], value: 1 }]);
+      expect(inversePatches).toEqual([
+        { op: 'replace', path: ['a'], value: 0 },
+      ]);
+    }
+  );
 
   it('[useMutative] with patches of an update during render', () => {
     const { result, rerender } = renderHook(
@@ -993,26 +1012,29 @@ describe('useMutativeReducer', () => {
     expectPatchesBetweenCommits(renders);
   });
 
-  it('[useMutativeReducer] with patches when a transition dispatch is applied after a later dispatch', () => {
-    const commits: any[][] = [];
-    const { result } = renderHook(() => {
-      const value = useMutativeReducer(reducer, initState, undefined, {
-        enablePatches: true,
+  itWithTransitions(
+    '[useMutativeReducer] with patches when a transition dispatch is applied after a later dispatch',
+    () => {
+      const commits: any[][] = [];
+      const { result } = renderHook(() => {
+        const value = useMutativeReducer(reducer, initState, undefined, {
+          enablePatches: true,
+        });
+        React.useEffect(() => {
+          commits.push(value);
+        });
+        return value;
       });
-      React.useEffect(() => {
-        commits.push(value);
+
+      act(() => {
+        React.startTransition(() => result.current[1]({ type: 'increment' }));
+        result.current[1]({ type: 'decrement' });
       });
-      return value;
-    });
 
-    act(() => {
-      React.startTransition(() => result.current[1]({ type: 'increment' }));
-      result.current[1]({ type: 'decrement' });
-    });
-
-    expect(commits.map(([state]) => state.cars.length)).toEqual([1, 0, 1]);
-    expectPatchesBetweenCommits(commits);
-  });
+      expect(commits.map(([state]) => state.cars.length)).toEqual([1, 0, 1]);
+      expectPatchesBetweenCommits(commits);
+    }
+  );
 
   it('[useMutativeReducer] with patches of a dispatch during render', () => {
     const { result, rerender } = renderHook(

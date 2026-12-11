@@ -24,3 +24,30 @@ jobs:
         yarn test
       env:
         CI: true
+
+  react:
+    name: React ${{ matrix.react }}
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        include:
+        - react: 17
+          packages: react@17 react-dom@17 @testing-library/react@12 @testing-library/react-hooks@8
+        - react: 19
+          packages: react@19 react-dom@19 @testing-library/react@16 @testing-library/dom@10
+
+    steps:
+    - uses: actions/checkout@v1
+    - name: Use Node.js 22.x
+      uses: actions/setup-node@v1
+      with:
+        node-version: 22.x
+    - name: yarn install, and test with React ${{ matrix.react }}
+      run: |
+        yarn install
+        npm install --prefix "$RUNNER_TEMP/react" ${{ matrix.packages }}
+        REACT_DIR="$RUNNER_TEMP/react/node_modules" yarn test:react
+      env:
+        CI: true

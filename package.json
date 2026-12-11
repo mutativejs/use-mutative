@@ -18,6 +18,7 @@
   "scripts": {
     "test": "jest",
     "test:coverage": "jest --coverage && coveralls < coverage/lcov.info",
+    "test:react": "jest --config jest.react.config.js",
     "clean": "rimraf dist",
     "build": "yarn clean && tsc --skipLibCheck && yarn build:prod",
     "build:prod": "NODE_ENV=production rollup --config --bundleConfigAsCjs",
