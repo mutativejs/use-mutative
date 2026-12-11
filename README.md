@@ -108,7 +108,7 @@ More detail about `use-mutative` can be found in [API docs](https://github.com/m
 
 ### Patches
 
-Use `{ enablePatches: true }` to get the patches and inverse patches produced by updates as the third and fourth tuple entries.
+Use `{ enablePatches: true }` to get the patches and inverse patches of the latest updates as the third and fourth tuple entries. They are reset after every render, so a render without updates returns empty arrays.
 
 ```tsx
 import { useMutative } from 'use-mutative';
@@ -140,7 +140,7 @@ export function useCounterReducer() {
 }
 ```
 
-Patches follow [JSON Patch](https://jsonpatch.com/), but `path` is an array by default.
+Patches follow [JSON Patch](https://jsonpatch.com/), except that by default `path` is an array of keys and an array that gets shorter gets a `replace` patch of its `length`. Pass `enablePatches: { pathAsArray: false, arrayLengthAssignment: false }` to get JSON Pointer paths and a `remove` patch for each removed index instead.
 
 Since Mutative v2 (see the [migration guide](https://mutative.js.org/docs/advanced-guides/migration-v2#patches)):
 
