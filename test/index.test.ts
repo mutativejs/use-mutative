@@ -810,6 +810,7 @@ describe('useMutative', () => {
     );
 
     // Strict Mode runs the effects of a mount twice since React 18.
+    expect(mounts).toBe(Number.parseInt(React.version, 10) >= 18 ? 2 : 1);
     const [state, , patches] = commits[commits.length - 1];
     expect(state).toEqual({ count: mounts });
     expect(patches).toEqual(
