@@ -162,6 +162,8 @@ function usePatches(
       transitions: new WeakMap(),
     };
   }
+  // The tracker is initialized once and keeps its identity across renders.
+  // oxlint-disable-next-line react/refs
   const tracker = trackerRef.current;
   useEffect(() => {
     tracker.committed = state;
@@ -361,6 +363,8 @@ function useMutativeReducer<
     [reducer, options]
   );
   const [state, dispatch] = useReducer(
+    // Rebased updates need the same tracker as the original reducer call.
+    // oxlint-disable-next-line react/refs
     cachedReducer,
     initializerArg,
     (arg) => ({

@@ -25,11 +25,13 @@ function Probe() {
     options
   );
   const [count, setCount] = React.useState(0);
-  update = (next) => {
-    setState(next);
-    dispatch(next);
-    setCount((n) => n + 1);
-  };
+  React.useLayoutEffect(() => {
+    update = (next) => {
+      setState(next);
+      dispatch(next);
+      setCount((n) => n + 1);
+    };
+  }, [setState, dispatch]);
   return count;
 }
 

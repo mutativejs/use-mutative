@@ -9,7 +9,8 @@ import { useMutative, useMutativeReducer } from '../src/index';
  * Calls `onMount` in an effect when it mounts.
  */
 function OnMount({ onMount }: { onMount: () => void }) {
-  React.useEffect(onMount, []);
+  const initialOnMount = React.useRef(onMount);
+  React.useEffect(() => initialOnMount.current(), []);
   return null;
 }
 
@@ -90,7 +91,7 @@ describe('patch paths', () => {
           }),
         };
       });
-      const increment = vi.fn((draft: typeof initial) => {
+      const increment = vi.fn<(draft: typeof initial) => void>((draft) => {
         draft.a += 1;
       });
       const {
@@ -238,7 +239,7 @@ describe('useMutative', () => {
   it.each([false, true])(
     'skips rendering no-op updates with enablePatches=%s',
     (enablePatches) => {
-      const renders = vi.fn();
+      const renders = vi.fn<() => void>();
       const { result } = renderHook(() => {
         renders();
         return useMutative({ count: 0 }, { enablePatches });
@@ -257,7 +258,7 @@ describe('useMutative', () => {
 
   it('[useMutative] with normal init state', () => {
     const { result } = renderHook(() => useMutative({ items: [1] }));
-    const [state, setState] = result.current;
+    const [, setState] = result.current;
     act(() =>
       setState((draft) => {
         draft.items.push(2);
@@ -278,7 +279,6 @@ describe('useMutative', () => {
     expect(state).toEqual([1]);
     expect(typeof setState).toBe('function');
 
-    // eslint-disable-next-line prettier/prettier
     act(() => setState(() => [1, 2]));
 
     const [state2] = result.current;
@@ -372,7 +372,7 @@ describe('useMutative', () => {
       })
     );
 
-    const [state, setState] = result.current;
+    const [, setState] = result.current;
     act(() => {
       setState((draft) => {
         draft.items.push(2);
@@ -492,7 +492,7 @@ describe('useMutative', () => {
     expect(apply(state, inversePatches)).toEqual(baseState);
   });
 
-  it('[useMutative] with patches and multiple updates, other state ', () => {
+  it('[useMutative] with patches and multiple updates, other state', () => {
     const baseState = [1];
     const { result } = renderHook(() => {
       return [
@@ -771,7 +771,7 @@ describe('useMutative', () => {
             draft.count += 1;
           });
         }
-      }, [state.count]);
+      }, [state.count, setState]);
       renders.push([state, patches, inversePatches]);
       return null;
     }
@@ -1097,7 +1097,7 @@ describe('useMutativeReducer', () => {
 
     act(() => dispatch1({ type: 'reset' }));
 
-    const [state2, dispatch2, patches2, inversePatches2] = result.current;
+    const [state2, , patches2, inversePatches2] = result.current;
     expect(state2).toEqual({
       title: 'changed title ',
       cars: [{ text: '🚘' }],
@@ -1149,7 +1149,7 @@ describe('useMutativeReducer', () => {
 
     act(() => dispatch1({ type: 'reset' }));
 
-    const [state2, dispatch2, patches2, inversePatches2] = result.current;
+    const [state2, , patches2, inversePatches2] = result.current;
     expect(state2).toEqual({
       title: 'changed title ',
       cars: [{ text: '🚘' }],

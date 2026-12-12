@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "react", "vitest"],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "dist/**",
+    "coverage/**",
+    "test/*.snap.ts"
+  ],
+  "options": {
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "rules": {
+    "vitest/no-standalone-expect": [
+      "error",
+      { "additionalTestBlockFunctions": ["itWithTransitions"] }
+    ]
+  }
+}
