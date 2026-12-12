@@ -1,7 +1,7 @@
 {
   "name": "use-mutative",
   "version": "2.0.1",
-  "description": "A hook to use Mutative as a React hook to efficient update react state immutable with mutable way",
+  "description": "React hooks for immutable state updates with Mutative. Edit drafts directly and optionally generate patches and inverse patches.",
   "main": "dist/index.cjs.js",
   "unpkg": "dist/index.umd.js",
   "types": "dist/index.d.ts",
@@ -44,13 +44,14 @@
   "homepage": "https://github.com/mutativejs/use-mutative#readme",
   "keywords": [
     "react",
-    "hook",
+    "react-hooks",
+    "use-state",
+    "use-reducer",
     "mutative",
     "immutable",
-    "mutable",
     "immutability",
-    "mutation",
-    "react"
+    "patches",
+    "typescript"
   ],
   "devDependencies": {
     "@rollup/plugin-commonjs": "^28.0.9",
