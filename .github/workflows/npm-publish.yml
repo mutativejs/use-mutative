@@ -17,6 +17,22 @@ jobs:
         with:
           node-version: 24.x
           package-manager-cache: false
+      - name: Verify release tag against package.json
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          node <<'NODE'
+          const { version } = require('./package.json');
+          const tag = process.env.RELEASE_TAG;
+          if (typeof version !== 'string' || !version) {
+            throw new Error('Missing or invalid package.json version');
+          }
+          if (tag !== version && tag !== `v${version}`) {
+            throw new Error(
+              `Release tag "${tag}" does not match package.json version "${version}"`
+            );
+          }
+          NODE
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
