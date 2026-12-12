@@ -64,7 +64,7 @@
     "@vitest/coverage-v8": "3.2.7",
     "commitizen": "^4.3.0",
     "cz-conventional-changelog": "^3.3.0",
-    "jsdom": "^20.0.0",
+    "jsdom": "^26.1.0",
     "mutative": "^2.0.2",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
