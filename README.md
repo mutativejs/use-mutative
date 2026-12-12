@@ -84,11 +84,11 @@ export function useTodos() {
 }
 ```
 
-When you edit a draft, return nothing. The braces around `draft.push(text)` keep the updater from returning the new array length.
+When you edit a draft, return nothing. The braces around `draft.push(text)` keep the updater from returning the new array length. The updater must be synchronous. To store a promise as the state, pass the promise itself.
 
 ### useMutativeReducer()
 
-`useMutativeReducer(reducer, initializerArg, initializer?, options?)` returns `[state, dispatch]` by default. For each action, the reducer can edit the draft and return nothing, or return a replacement state.
+`useMutativeReducer(reducer, initializerArg, initializer?, options?)` returns `[state, dispatch]` by default. For each action, the reducer can edit the draft and return nothing, or return a replacement state. The reducer must be synchronous, too.
 
 ```tsx
 import { rawReturn, type Draft } from 'mutative';

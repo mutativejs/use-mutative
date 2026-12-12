@@ -8,7 +8,7 @@
 
 ### DraftFunction
 
-> **DraftFunction**\<`S`\> = (`draft`) => `void`
+> **DraftFunction**\<`S`\> = (`draft`) => `void` \| `S`
 
 Defined in: [index.ts:20](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L20)
 
@@ -26,7 +26,7 @@ Defined in: [index.ts:20](https://github.com/mutativejs/use-mutative/blob/3a2a88
 
 #### Returns
 
-`void`
+`void` \| `S`
 
 ***
 

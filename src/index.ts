@@ -17,7 +17,7 @@ import {
   useEffect,
 } from 'react';
 
-type DraftFunction<S> = (draft: Draft<S>) => void;
+type DraftFunction<S> = (draft: Draft<S>) => void | S;
 type Updater<S> = (value: S | (() => S) | DraftFunction<S>) => void;
 
 type InitialValue<I extends any> = I extends (...args: any) => infer R ? R : I;
@@ -72,7 +72,20 @@ function updateSnapshot<S>(
   recipe: (draft: Draft<S>) => void | S,
   options?: Options<PatchesOptions, boolean>
 ) {
-  const result = create(base.value as S, recipe, options);
+  const result = create(
+    base.value as S,
+    (draft: Draft<S>) => {
+      const value = recipe(draft);
+      // Mutative would finish an async recipe after React had used its result.
+      if (value instanceof Promise) {
+        throw new Error(
+          'Recipes and reducers in use-mutative must be synchronous, but this one returned a promise. To make a promise the state, pass it to the setter or return rawReturn(promise).'
+        );
+      }
+      return value;
+    },
+    options
+  );
   const enablePatches = options?.enablePatches;
   const update = enablePatches ? (result as [unknown, Patches, Patches]) : null;
   const value = update ? update[0] : result;
