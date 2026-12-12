@@ -3,7 +3,7 @@ import { act, render, renderHook } from '@testing-library/react';
 import { rawReturn, type Draft, apply } from 'mutative';
 import React, { useState } from 'react';
 
-import { useMutative, useMutativeReducer } from '../src/index';
+import { useMutative, useMutativeReducer, type Updater } from '../src/index';
 
 /**
  * Calls `onMount` in an effect when it mounts.
@@ -18,6 +18,11 @@ function OnMount({ onMount }: { onMount: () => void }) {
  * Runs a test only with React 18 and later, which have `startTransition()`.
  */
 const itWithTransitions = 'startTransition' in React ? it : it.skip;
+
+/**
+ * Runs a test only with React 19.2 and later, which have `<Activity>`.
+ */
+const itWithActivity = 'Activity' in React ? it : it.skip;
 
 /**
  * Expects the patches of each commit to turn the state of the commit before it
@@ -822,6 +827,63 @@ describe('useMutative', () => {
     );
     expectPatchesBetweenCommits(commits);
   });
+
+  itWithActivity(
+    '[useMutative] with patches of updates in a hidden Activity',
+    () => {
+      const commits: any[][] = [];
+      let updateState: Updater<{ count: number }> = () => {};
+      function Counter() {
+        const value = useMutative({ count: 0 }, { enablePatches: true });
+        React.useEffect(() => {
+          // The setter keeps its identity while the Activity is hidden.
+          updateState = value[1];
+          commits.push(value);
+        });
+        return null;
+      }
+      const activity = (mode: 'visible' | 'hidden') =>
+        React.createElement(
+          (React as any).Activity,
+          { mode },
+          React.createElement(Counter)
+        );
+      const increment = () =>
+        act(() =>
+          updateState((draft) => {
+            draft.count += 1;
+          })
+        );
+      const { rerender } = render(activity('visible'));
+      rerender(activity('hidden'));
+      increment();
+      increment();
+      rerender(activity('visible'));
+      increment();
+
+      // React runs no effects in a hidden Activity. When it is shown again, the
+      // effects get the patches of the updates made while it was hidden.
+      expect(commits.map(([state]) => state)).toEqual([
+        { count: 0 },
+        { count: 2 },
+        { count: 3 },
+      ]);
+      expect(commits[1].slice(2)).toEqual([
+        [
+          { op: 'replace', path: ['count'], value: 1 },
+          { op: 'replace', path: ['count'], value: 2 },
+        ],
+        [
+          { op: 'replace', path: ['count'], value: 1 },
+          { op: 'replace', path: ['count'], value: 0 },
+        ],
+      ]);
+      expect(commits[2][2]).toEqual([
+        { op: 'replace', path: ['count'], value: 3 },
+      ]);
+      expectPatchesBetweenCommits(commits);
+    }
+  );
 
   itWithTransitions(
     '[useMutative] with patches when a transition update is applied after a later update',

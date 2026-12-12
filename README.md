@@ -168,6 +168,8 @@ React can commit an urgent update before an earlier, less urgent update of the s
 
 React can also run a setter before you enable patches or change their format. If the recorded patches are missing or incompatible with the current options, the hooks return root replacements in the current format.
 
+Inside a hidden `<Activity>`, React doesn't run effects, so the patches start from the state before it was hidden rather than from the last commit. When it's shown again, its effects get all the changes made while it was hidden.
+
 #### Migrating patches to Mutative v2
 
 Keep these changes in mind when [migrating to Mutative v2](https://mutative.js.org/docs/advanced-guides/migration-v2/#patches).
