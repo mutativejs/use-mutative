@@ -9,110 +9,130 @@
 [![npm](https://img.shields.io/npm/v/use-mutative.svg)](https://www.npmjs.com/package/use-mutative)
 ![license](https://img.shields.io/npm/l/use-mutative)
 
-A hook to use [Mutative](https://github.com/unadlib/mutative) as a React hook to efficient update react state immutable with mutable way.
+Update nested React state by editing a draft. [Mutative](https://mutative.js.org/) turns your edits into an immutable update and leaves the previous state untouched.
 
-`use-mutative` is 2-6x faster than `useState()` with spread operation, more than 10x faster than `useImmer()`. [Read more about the performance comparison in Mutative](https://mutative.js.org/docs/getting-started/performance).
+- [`useMutative`](#usemutative) works like `useState` and lets you edit a draft in the updater.
+- [`useMutativeReducer`](#usemutativereducer) works like `useReducer` and lets you edit a draft in the reducer.
 
-## Installation
-
-pnpm
-
-```bash
-pnpm add mutative use-mutative
-```
-
-NPM
-
-```bash
-npm install mutative use-mutative
-```
-
-`use-mutative` 2.x requires `mutative` 2.x. If your app still depends on `mutative` 1.x, use `use-mutative` 1.x, or upgrade with the [migration guide from Mutative v1 to v2](https://mutative.js.org/docs/advanced-guides/migration-v2).
-
-## API
-
-### useMutative()
-
-Provide you can create immutable state easily with mutable way.
+Both hooks can return [patches and inverse patches](#patches) to replay or reverse changes.
 
 ```tsx
 import { useMutative } from 'use-mutative';
 
-export function App() {
-  const [todos, setTodos] = useMutative([{ text: 'todo' }]);
+export function Profile() {
+  const [state, updateState] = useMutative({
+    user: { name: 'Alice', age: 20 },
+  });
+
+  function celebrateBirthday() {
+    updateState((draft) => {
+      draft.user.age += 1;
+    });
+  }
+
   return (
     <>
-      <button
-        onClick={() => {
-          // set todos with draft mutable
-          setTodos((draft) => {
-            draft.push({ text: 'todo 2' });
-          });
-        }}
-      >
-        click
-      </button>
-      <button
-        onClick={() => {
-          // also can override value directly
-          setTodos([{ text: 'todo' }, { text: 'todo 2' }]);
-        }}
-      >
-        click
-      </button>
+      <p>
+        {state.user.name} is {state.user.age}.
+      </p>
+      <button onClick={celebrateBirthday}>Celebrate birthday</button>
     </>
   );
 }
 ```
 
+## Installation
+
+Install both packages in your React app using pnpm or npm.
+
+```bash
+pnpm add mutative use-mutative
+```
+
+```bash
+npm install mutative use-mutative
+```
+
+| `use-mutative` | Required `mutative` version |
+| -------------- | --------------------------- |
+| `2.0.1`        | `>=2.0.2 <3`                |
+| `2.0.0`        | `>=2.0.0 <3`                |
+
+If your app still uses Mutative 1.x, stay on `use-mutative` 1.x or follow the [Mutative v2 migration guide](https://mutative.js.org/docs/advanced-guides/migration-v2/).
+
+## API
+
+### useMutative()
+
+`useMutative(initialState, options?)` returns `[state, updateState]` by default. You can pass an initial value or a function that creates it.
+
+Pass a function to edit the draft, or pass a value to replace the entire state. Here, `addTodo` appends an item and `clearTodos` replaces the list with an empty array.
+
+```ts
+import { useMutative } from 'use-mutative';
+
+export function useTodos() {
+  const [todos, updateTodos] = useMutative<string[]>([]);
+
+  function addTodo(text: string) {
+    updateTodos((draft) => {
+      draft.push(text);
+    });
+  }
+
+  function clearTodos() {
+    updateTodos([]);
+  }
+
+  return { todos, addTodo, clearTodos };
+}
+```
+
+When you edit a draft, return nothing. The braces around `draft.push(text)` keep the updater from returning the new array length.
+
 ### useMutativeReducer()
 
-Provide you can create immutable state easily with mutable way in reducer way.
-
-> A reducer changes the draft and returns nothing, or returns a new state. Wrap a returned value that holds no drafts in [`rawReturn()`](https://mutative.js.org/docs/api-reference/rawreturn), so that Mutative skips searching it for drafts, except in strict mode, and development builds don't warn about it. Never wrap a value that holds drafts.
+`useMutativeReducer(reducer, initializerArg, initializer?, options?)` returns `[state, dispatch]` by default. For each action, the reducer can edit the draft and return nothing, or return a replacement state.
 
 ```tsx
 import { rawReturn, type Draft } from 'mutative';
 import { useMutativeReducer } from 'use-mutative';
 
-const initialState = {
-  count: 0,
-};
+const initialState = { count: 0 };
+type Action = { type: 'add'; amount: number } | { type: 'reset' };
 
-function reducer(
-  draft: Draft<typeof initialState>,
-  action: { type: 'reset' | 'increment' | 'decrement' }
-) {
+function reducer(draft: Draft<typeof initialState>, action: Action) {
   switch (action.type) {
+    case 'add':
+      draft.count += action.amount;
+      return;
     case 'reset':
       return rawReturn(initialState);
-    case 'increment':
-      return void draft.count++;
-    case 'decrement':
-      return void draft.count--;
   }
 }
 
-export function App() {
+export function Counter() {
   const [state, dispatch] = useMutativeReducer(reducer, initialState);
 
   return (
-    <div>
-      Count: {state.count}
-      <br />
-      <button onClick={() => dispatch({ type: 'increment' })}>Increment</button>
-      <button onClick={() => dispatch({ type: 'decrement' })}>Decrement</button>
+    <>
+      <output>{state.count}</output>
+      <button onClick={() => dispatch({ type: 'add', amount: 1 })}>
+        Add one
+      </button>
       <button onClick={() => dispatch({ type: 'reset' })}>Reset</button>
-    </div>
+    </>
   );
 }
 ```
 
-More detail about `use-mutative` can be found in [API docs](https://github.com/mutativejs/use-mutative/blob/main/docs/modules.md)
+The reset action returns `initialState`, which contains no drafts. Wrapping it in [`rawReturn()`](https://mutative.js.org/docs/api-reference/rawreturn/) lets Mutative skip the draft search outside strict mode and avoids a development warning. Only use `rawReturn()` when the entire value is free of drafts.
+
+See the [API reference](https://github.com/mutativejs/use-mutative/blob/main/docs/modules.md) for the full TypeScript signatures.
 
 ### Patches
 
-With `{ enablePatches: true }`, both hooks return patches and inverse patches as the third and fourth tuple entries. The patches take the last committed state to the state of the current render. The inverse patches take it back.
+With `{ enablePatches: true }`, both hooks return patches and inverse patches as the third and fourth tuple entries. Use `apply(previousState, patches)` from Mutative to replay the changes from the last committed state to the current render. Use `apply(state, inversePatches)` to reverse them.
 
 React can render more than once before committing an update. The starting point changes only when React commits. On the first render, or when the state is unchanged since the last commit, both arrays are empty.
 
@@ -152,11 +172,17 @@ React can commit an urgent update before an earlier `startTransition()` update, 
 
 React can also run a setter before you enable patches or change their format. If the recorded patches are missing or incompatible with the current options, the hooks return root replacements in the current format.
 
-Since Mutative v2 (see the [migration guide](https://mutative.js.org/docs/advanced-guides/migration-v2#patches)):
+#### Migrating patches to Mutative v2
+
+Keep these changes in mind when [migrating to Mutative v2](https://mutative.js.org/docs/advanced-guides/migration-v2/#patches).
 
 - The patches of a nested draft come before those of its parents, as in Immer. Applying them gives the same state as before, but tests that pin the patches of Mutative v1 may need new snapshots.
 - A patch value can be the same object that the next state holds, and with `enableAutoFreeze` it is frozen with the state. Copy a patch value before you change it.
 - Passing a new state to the setter of `useMutative()` or returning one from a recipe or reducer produces a `replace` patch at the root. Use `apply(state, patches)` for root replacements. Passing `mutable: true` throws because the state cannot be replaced in place.
+
+## Performance
+
+[Mutative's benchmarks](https://mutative.js.org/docs/getting-started/performance/) measure data updates with Mutative, Immer, and hand-written reducers. They exclude React scheduling and rendering. To measure the effect on your app, profile a representative interaction with your own state and patch settings.
 
 ## License
 
