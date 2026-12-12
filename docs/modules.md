@@ -8,9 +8,9 @@
 
 ### DraftFunction
 
-> **DraftFunction**\<`S`\> = (`draft`) => `void` \| `S`
+> **DraftFunction**\<`S`\> = (`draft`) => `void` \| `S` \| `Draft`\<`S`\>
 
-Defined in: [index.ts:20](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L20)
+Defined in: [index.ts:20](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L20)
 
 #### Type Parameters
 
@@ -26,7 +26,7 @@ Defined in: [index.ts:20](https://github.com/mutativejs/use-mutative/blob/3a2a88
 
 #### Returns
 
-`void` \| `S`
+`void` \| `S` \| `Draft`\<`S`\>
 
 ***
 
@@ -34,7 +34,7 @@ Defined in: [index.ts:20](https://github.com/mutativejs/use-mutative/blob/3a2a88
 
 > **InitialValue**\<`I`\> = `I` *extends* (...`args`) => infer R ? `R` : `I`
 
-Defined in: [index.ts:23](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L23)
+Defined in: [index.ts:23](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L23)
 
 #### Type Parameters
 
@@ -48,7 +48,7 @@ Defined in: [index.ts:23](https://github.com/mutativejs/use-mutative/blob/3a2a88
 
 > **Reducer**\<`S`, `A`\> = (`draftState`, `action`) => `void` \| `S` \| `undefined`
 
-Defined in: [index.ts:256](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L256)
+Defined in: [index.ts:284](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L284)
 
 #### Type Parameters
 
@@ -80,7 +80,7 @@ Defined in: [index.ts:256](https://github.com/mutativejs/use-mutative/blob/3a2a8
 
 > **ReducerResult**\<`S`, `A`, `O`, `F`\> = `O` *extends* `true` \| `object` ? \[`F` *extends* `true` ? `Immutable`\<`S`\> : `S`, `Dispatch`\<`A`\>, `Patches`\<`O`\>, `Patches`\<`O`\>\] : `F` *extends* `true` ? \[`Immutable`\<`S`\>, `Dispatch`\<`A`\>\] : \[`S`, `Dispatch`\<`A`\>\]
 
-Defined in: [index.ts:245](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L245)
+Defined in: [index.ts:273](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L273)
 
 #### Type Parameters
 
@@ -106,7 +106,7 @@ Defined in: [index.ts:245](https://github.com/mutativejs/use-mutative/blob/3a2a8
 
 > **Result**\<`S`, `O`, `F`\> = `O` *extends* `true` \| `object` ? \[`F` *extends* `true` ? `Immutable`\<`S`\> : `S`, [`Updater`](#updater)\<`S`\>, `Patches`\<`O`\>, `Patches`\<`O`\>\] : `F` *extends* `true` ? \[`Immutable`\<`S`\>, [`Updater`](#updater)\<`S`\>\] : \[`S`, [`Updater`](#updater)\<`S`\>\]
 
-Defined in: [index.ts:25](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L25)
+Defined in: [index.ts:25](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L25)
 
 #### Type Parameters
 
@@ -128,7 +128,7 @@ Defined in: [index.ts:25](https://github.com/mutativejs/use-mutative/blob/3a2a88
 
 > **Updater**\<`S`\> = (`value`) => `void`
 
-Defined in: [index.ts:21](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L21)
+Defined in: [index.ts:21](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L21)
 
 #### Type Parameters
 
@@ -152,7 +152,7 @@ Defined in: [index.ts:21](https://github.com/mutativejs/use-mutative/blob/3a2a88
 
 > **useMutative**\<`S`, `F`, `O`\>(`initialValue`, `options?`): [`Result`](#result)\<[`InitialValue`](#initialvalue)\<`S`\>, `O`, `F`\>
 
-Defined in: [index.ts:207](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L207)
+Defined in: [index.ts:235](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L235)
 
 `useMutative` is a hook that is similar to `useState` but it uses `mutative` to handle the state updates.
 
@@ -245,7 +245,7 @@ expect(result.current[0]).toEqual({ count: 1 });
 
 > **useMutativeReducer**\<`S`, `A`, `I`, `F`, `O`\>(`reducer`, `initializerArg`, `initializer`, `options?`): [`ReducerResult`](#reducerresult)\<`S`, `A`, `O`, `F`\>
 
-Defined in: [index.ts:258](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L258)
+Defined in: [index.ts:286](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L286)
 
 ##### Type Parameters
 
@@ -295,7 +295,7 @@ Defined in: [index.ts:258](https://github.com/mutativejs/use-mutative/blob/3a2a8
 
 > **useMutativeReducer**\<`S`, `A`, `I`, `F`, `O`\>(`reducer`, `initializerArg`, `initializer`, `options?`): [`ReducerResult`](#reducerresult)\<`S`, `A`, `O`, `F`\>
 
-Defined in: [index.ts:271](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L271)
+Defined in: [index.ts:299](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L299)
 
 ##### Type Parameters
 
@@ -345,7 +345,7 @@ Defined in: [index.ts:271](https://github.com/mutativejs/use-mutative/blob/3a2a8
 
 > **useMutativeReducer**\<`S`, `A`, `F`, `O`\>(`reducer`, `initialState`, `initializer?`, `options?`): [`ReducerResult`](#reducerresult)\<`S`, `A`, `O`, `F`\>
 
-Defined in: [index.ts:284](https://github.com/mutativejs/use-mutative/blob/3a2a8825fd9e6306dc36a283180b34b198be2863/src/index.ts#L284)
+Defined in: [index.ts:312](https://github.com/mutativejs/use-mutative/blob/fcdb875815ee5d7a6d6050555a717813b916fa2f/src/index.ts#L312)
 
 ##### Type Parameters
 
