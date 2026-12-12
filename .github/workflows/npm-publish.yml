@@ -10,16 +10,15 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-      # No `registry-url`: it writes an .npmrc that reads `NODE_AUTH_TOKEN`,
-      # which yarn v1 rejects while the variable is unset, and trusted
-      # publishing needs no token.
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: '24.x'
-          package-manager-cache: false
-      - run: yarn
-      - run: yarn build
-      - run: yarn test
+          node-version: 24.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm test:retention
       # Trusted publishing: npm authenticates with the OIDC token that
       # `id-token: write` grants and adds the provenance statement itself.
       - run: npm publish

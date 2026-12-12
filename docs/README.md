@@ -15,10 +15,10 @@ A hook to use [Mutative](https://github.com/unadlib/mutative) as a React hook to
 
 ## Installation
 
-Yarn
+pnpm
 
 ```bash
-yarn add mutative use-mutative
+pnpm add mutative use-mutative
 ```
 
 NPM

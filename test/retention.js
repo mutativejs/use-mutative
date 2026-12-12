@@ -1,4 +1,4 @@
-// Run against the production build with `yarn test:retention` after `yarn build`.
+// Run against the production build with `pnpm test:retention` after `pnpm build`.
 process.env.NODE_ENV = 'production';
 const assert = require('node:assert/strict');
 const { setImmediate } = require('node:timers/promises');

@@ -5,25 +5,20 @@ permissions:
   contents: read
   pull-requests: write
 jobs:
-
   build:
     name: Build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20.x
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test --coverage
 
-    - uses: actions/checkout@v1
-
-    - name: Use Node.js 20.x
-      uses: actions/setup-node@v1
-      with:
-        node-version: 20.x
-
-    - name: yarn install, yarn test:coverage
-      run: |
-        yarn install
-        yarn test --coverage
-
-    - name: Coveralls
-      uses: romeovs/lcov-reporter-action@v0.4.0
-      with:
-        lcov-file: ./coverage/lcov.info
+      - name: Coveralls
+        uses: romeovs/lcov-reporter-action@v0.4.0
+        with:
+          lcov-file: ./coverage/lcov.info

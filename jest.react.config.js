@@ -3,8 +3,7 @@
 // @testing-library/react, and @testing-library/react-hooks for React 17.
 // The Node CI workflow tests React 17 and 19 this way, for example:
 //
-//   npm install --prefix /tmp/react19 react@19 react-dom@19 @testing-library/react@16 @testing-library/dom@10
-//   REACT_DIR=/tmp/react19/node_modules yarn test:react
+//   REACT_DIR=test/react19/node_modules pnpm test:react
 const path = require('path');
 const { jest: config } = require('./package.json');
 

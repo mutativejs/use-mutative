@@ -1,0 +1,12 @@
+{
+  "name": "use-mutative-test-react17",
+  "private": true,
+  "devDependencies": {
+    "@testing-library/react": "^12.1.5",
+    "@testing-library/react-hooks": "^8.0.1",
+    "@types/react": "^17",
+    "@types/react-dom": "^17",
+    "react": "^17",
+    "react-dom": "^17"
+  }
+}
