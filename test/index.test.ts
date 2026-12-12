@@ -39,6 +39,122 @@ describe('patch paths', () => {
   const initial = { a: 0, b: 0 };
   const options = { enablePatches: { pathAsArray: false } } as const;
 
+  itWithTransitions(
+    'uses the options in effect when a pending update renders',
+    () => {
+      const increment = (draft: typeof initial) => {
+        draft.a += 1;
+      };
+      const { result } = renderHook(() => {
+        const [enabled, setEnabled] = useState(false);
+        const config = { enablePatches: enabled && options.enablePatches };
+        const state = useMutative(initial, config);
+        const reducer = useMutativeReducer(
+          increment,
+          initial,
+          undefined,
+          config
+        );
+        return { setEnabled, state, reducer };
+      });
+      const { setEnabled, state, reducer } = result.current;
+      expect(state).toHaveLength(2);
+      expect(reducer).toHaveLength(2);
+      act(() => {
+        React.startTransition(() => {
+          state[1](increment);
+          reducer[1](undefined);
+        });
+        setEnabled(true);
+      });
+      // React ran the setter before tracking was enabled. The reducer
+      // runs later with tracking enabled and can provide granular patches.
+      const next = result.current.state;
+      expect(next[0]).toEqual({ a: 1, b: 0 });
+      expect(next[2]).toEqual([{ op: 'replace', path: '', value: next[0] }]);
+      expect(next[3]).toEqual([{ op: 'replace', path: '', value: initial }]);
+      expect(result.current.reducer[2]).toEqual([
+        { op: 'replace', path: '/a', value: 1 },
+      ]);
+      expect(result.current.reducer[3]).toEqual([
+        { op: 'replace', path: '/a', value: 0 },
+      ]);
+    }
+  );
+
+  itWithTransitions(
+    'never mixes path formats or reruns an eager recipe to convert them',
+    () => {
+      const { result } = renderHook(() => {
+        const [pointers, setPointers] = useState(false);
+        return {
+          setPointers,
+          value: useMutative(initial, {
+            enablePatches: { pathAsArray: !pointers },
+          }),
+        };
+      });
+      const increment = jest.fn((draft: typeof initial) => {
+        draft.a += 1;
+      });
+      const {
+        setPointers,
+        value: [, setState],
+      } = result.current;
+      act(() => {
+        React.startTransition(() => setState(increment));
+        setPointers(true);
+      });
+      const [state, , patches, inverse] = result.current.value;
+      expect(increment).toHaveBeenCalledTimes(1);
+      expect(patches).toEqual([{ op: 'replace', path: '', value: state }]);
+      expect(inverse).toEqual([{ op: 'replace', path: '', value: initial }]);
+      expect(apply(initial, patches)).toEqual(state);
+      expect(apply(state, inverse)).toEqual(initial);
+    }
+  );
+
+  it('uses the current patch options with stable setters and dispatchers', () => {
+    const remove = (draft: number[]) => {
+      draft.pop();
+    };
+    const { result, rerender } = renderHook(
+      ({ pointers }: { pointers: boolean }) => {
+        const config = {
+          enablePatches: {
+            pathAsArray: !pointers,
+            arrayLengthAssignment: !pointers,
+          },
+        };
+        return [
+          useMutative([1, 2], config),
+          useMutativeReducer(remove, [1, 2], undefined, config),
+        ] as const;
+      },
+      { initialProps: { pointers: false } }
+    );
+    const [[, setState], [, dispatch]] = result.current;
+    rerender({ pointers: true });
+    act(() => {
+      setState(remove);
+      dispatch(undefined);
+    });
+    expect(result.current[0][1]).toBe(setState);
+    expect(result.current[1][1]).toBe(dispatch);
+    for (const [, , patches, inversePatches] of result.current) {
+      expect(patches).toEqual([{ op: 'remove', path: '/1' }]);
+      expect(inversePatches).toEqual([{ op: 'add', path: '/1', value: 2 }]);
+    }
+    rerender({ pointers: false });
+    act(() => {
+      setState(remove);
+      dispatch(undefined);
+    });
+    for (const [, , patches] of result.current) {
+      expect(patches).toEqual([{ op: 'replace', path: ['length'], value: 0 }]);
+    }
+  });
+
   it('uses the empty JSON Pointer for replacements within a batch', () => {
     const replacement = { a: 1, b: 0 };
     const { result } = renderHook(
@@ -123,6 +239,26 @@ describe('patch paths', () => {
 });
 
 describe('useMutative', () => {
+  it.each([false, true])(
+    'skips rendering no-op updates with enablePatches=%s',
+    (enablePatches) => {
+      const renders = jest.fn();
+      const { result } = renderHook(() => {
+        renders();
+        return useMutative({ count: 0 }, { enablePatches });
+      });
+      const [initial, setState] = result.current;
+      renders.mockClear();
+      act(() => setState(initial));
+      act(() =>
+        setState((draft) => {
+          draft.count = 0;
+        })
+      );
+      expect(renders).not.toHaveBeenCalled();
+    }
+  );
+
   it('[useMutative] with normal init state', () => {
     const { result } = renderHook(() => useMutative({ items: [1] }));
     const [state, setState] = result.current;

@@ -40,6 +40,8 @@ interface Transition {
   base: Snapshot;
   patches: Patches;
   inversePatches: Patches;
+  stringPaths: boolean;
+  removeIndices: boolean;
 }
 
 /**
@@ -54,6 +56,7 @@ interface PatchesTracker {
    * The state of the last commit, which the patches of a render start from.
    */
   committed: Snapshot;
+  options?: Options<PatchesOptions, boolean>;
   // React keeps pending snapshots alive. Discarded renders and intermediate
   // states of a cancelled batch can be collected without another commit.
   transitions: WeakMap<Snapshot, Transition>;
@@ -63,26 +66,29 @@ interface PatchesTracker {
  * Keep React's Object.is bailouts, including a batch that returns to the
  * committed value. In particular, +0 and -0 are different state values.
  */
-function updateSnapshot(
+function updateSnapshot<S>(
   tracker: PatchesTracker,
   base: Snapshot,
-  recipe: (draft: any) => void,
+  recipe: (draft: Draft<S>) => void | S,
   options?: Options<PatchesOptions, boolean>
 ) {
-  const result = create(base.value, recipe, options);
-  const update = options?.enablePatches
-    ? (result as [unknown, Patches, Patches])
-    : null;
+  const result = create(base.value as S, recipe, options);
+  const enablePatches = options?.enablePatches;
+  const update = enablePatches ? (result as [unknown, Patches, Patches]) : null;
   const value = update ? update[0] : result;
   if (Object.is(value, tracker.committed.value)) return tracker.committed;
   if (Object.is(value, base.value)) return base;
 
   const next = { value };
   if (update) {
+    const format =
+      typeof enablePatches === 'object' ? enablePatches : undefined;
     tracker.transitions.set(next, {
       base,
       patches: update[1],
       inversePatches: update[2],
+      stringPaths: format?.pathAsArray === false,
+      removeIndices: format?.arrayLengthAssignment === false,
     });
   }
   return next;
@@ -106,15 +112,21 @@ function getPatches(
   state: Snapshot,
   enablePatches: PatchesOptions
 ): [Patches, Patches] {
-  const stringPaths =
-    typeof enablePatches === 'object' && enablePatches.pathAsArray === false;
+  const format = typeof enablePatches === 'object' ? enablePatches : undefined;
+  const stringPaths = format?.pathAsArray === false;
+  const removeIndices = format?.arrayLengthAssignment === false;
   const chain: Transition[] = [];
   let current = state;
   while (current !== committed) {
     const transition = transitions.get(current);
-    if (!transition) {
-      // No updates lead from the committed state to `state`, as when React
-      // rebased an update onto an older state: replace the whole state.
+    if (
+      !transition ||
+      transition.stringPaths !== stringPaths ||
+      transition.removeIndices !== removeIndices
+    ) {
+      // React may rebase onto an older state or run a setter before the
+      // patch options change. Use the actual states in the current format
+      // without running the recipe again.
       const replaceRoot = (value: unknown): Patches => [
         { op: 'replace', path: stringPaths ? '' : [], value },
       ];
@@ -141,22 +153,34 @@ function getPatches(
 function usePatches(
   trackerRef: { current: PatchesTracker | null },
   state: Snapshot,
-  enablePatches?: PatchesOptions
+  options?: Options<PatchesOptions, boolean>
 ) {
   if (trackerRef.current === null) {
     trackerRef.current = {
       committed: state,
+      options,
       transitions: new WeakMap(),
     };
   }
   const tracker = trackerRef.current;
   useEffect(() => {
     tracker.committed = state;
+    tracker.options = options;
     // Cut the link to earlier snapshots without losing pending updates
     // that start from this one.
     tracker.transitions.delete(state);
-  }, [tracker, state]);
-  return enablePatches ? getPatches(tracker, state, enablePatches) : null;
+  }, [tracker, state, options]);
+  return options?.enablePatches
+    ? getPatches(tracker, state, options.enablePatches)
+    : null;
+}
+
+function applyUpdater(draft: unknown, updater: unknown) {
+  if (typeof updater === 'function') return updater(draft);
+  // A value passed directly to the setter holds no drafts.
+  return typeof updater === 'object' && updater !== null
+    ? rawReturn(updater)
+    : updater;
 }
 
 /**
@@ -198,21 +222,19 @@ function useMutative<
   const [state, setState] = useState<Snapshot>(() => ({
     value: typeof initialValue === 'function' ? initialValue() : initialValue,
   }));
-  const updateState = useCallback((updater: any) => {
-    setState((latest) => {
-      const updaterFn =
-        typeof updater === 'function'
-          ? updater
-          : // A value passed to `updateState()` holds no drafts, so `rawReturn()`
-            // skips searching it, except in strict mode, and the warning about it.
-            () =>
-              typeof updater === 'object' && updater !== null
-                ? rawReturn(updater)
-                : updater;
-      return updateSnapshot(trackerRef.current!, latest, updaterFn, options);
+  const updateState = useCallback((updater: unknown) => {
+    setState((base) => {
+      const tracker = trackerRef.current!;
+      return updateSnapshot(
+        tracker,
+        base,
+        (draft) => applyUpdater(draft, updater),
+        tracker.options
+      );
     });
   }, []);
-  const patches = usePatches(trackerRef, state, options?.enablePatches);
+
+  const patches = usePatches(trackerRef, state, options);
   return (
     patches
       ? [state.value, updateState, ...patches]
@@ -330,13 +352,13 @@ function useMutativeReducer<
   const trackerRef = useRef<PatchesTracker | null>(null);
   const cachedReducer = useMemo(
     () => (state: Snapshot, action: A) =>
-      updateSnapshot(
+      updateSnapshot<S>(
         trackerRef.current!,
         state,
         (draft) => reducer(draft, action),
         options
       ),
-    [reducer]
+    [reducer, options]
   );
   const [state, dispatch] = useReducer(
     cachedReducer,
@@ -345,7 +367,7 @@ function useMutativeReducer<
       value: initializer ? initializer(arg) : arg,
     })
   );
-  const patches = usePatches(trackerRef, state, options?.enablePatches);
+  const patches = usePatches(trackerRef, state, options);
   return (
     patches ? [state.value, dispatch, ...patches] : [state.value, dispatch]
   ) as ReducerResult<S, A, O, F>;
