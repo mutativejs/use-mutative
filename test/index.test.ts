@@ -256,6 +256,36 @@ describe('patch paths', () => {
   });
 });
 
+it('both hooks replay edits to a shared list exactly once', () => {
+  const initial = { rows: [[7, 4], [5]], preview: { rows: [] as number[][] } };
+  const options = { enablePatches: true } as const;
+  function edit(draft: typeof initial) {
+    // Reading the child before the second location matters for patch order.
+    const first = draft.rows[0];
+    if (draft.preview.rows.length === 0) draft.preview.rows = draft.rows;
+    first.push(9);
+    draft.rows.unshift(first);
+  }
+  const { result } = renderHook(
+    () =>
+      [
+        useMutative(initial, options),
+        useMutativeReducer(edit, initial, undefined, options),
+      ] as const
+  );
+  const [[, update], [, dispatch]] = result.current;
+  act(() => {
+    update(edit);
+    dispatch(undefined);
+  });
+  for (const [state, , patches, inverse] of result.current) {
+    expect(state.rows[0]).toEqual([7, 4, 9]);
+    expect(state.preview.rows).toBe(state.rows);
+    expect(apply(initial, patches)).toEqual(state);
+    expect(apply(state, inverse)).toEqual(initial);
+  }
+});
+
 it('both hooks can replace and clear a promise in a state field', () => {
   type State = { request: Promise<number> | null };
   const initial: State = { request: null };
