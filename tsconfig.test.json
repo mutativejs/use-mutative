@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["node", "vite/client", "vitest/globals"]
+  },
+  "include": ["global.d.ts", "src/**/*.ts", "test/**/*.ts", "vitest.config.mts"]
+}

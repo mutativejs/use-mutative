@@ -1,6 +1,5 @@
-// @testing-library/react from REACT_DIR, for jest.react.config.js. Its
-// versions for React 17 have no renderHook(), so that one comes from
-// @testing-library/react-hooks.
+// React 17 needs renderHook from @testing-library/react-hooks. Newer versions
+// provide it directly in @testing-library/react.
 const path = require('path');
 
 const reactDir = path.resolve(process.env.REACT_DIR);

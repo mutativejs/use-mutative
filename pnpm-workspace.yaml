@@ -1,2 +1,5 @@
 packages:
   - 'test/react*'
+
+onlyBuiltDependencies:
+  - esbuild

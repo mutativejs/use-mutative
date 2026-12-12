@@ -16,9 +16,10 @@ jobs:
           node-version: 20.x
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test --coverage
+      - run: pnpm typecheck
+      - run: pnpm test:coverage
 
-      - name: Coveralls
+      - name: Report coverage
         uses: romeovs/lcov-reporter-action@v0.4.0
         with:
           lcov-file: ./coverage/lcov.info

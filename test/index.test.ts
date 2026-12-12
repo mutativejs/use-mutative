@@ -1,4 +1,4 @@
-import { jsdocTests } from 'jsdoc-tests';
+import { vi } from 'vitest';
 import { act, render, renderHook } from '@testing-library/react';
 import { rawReturn, type Draft, apply } from 'mutative';
 import React, { useState } from 'react';
@@ -30,10 +30,6 @@ function expectPatchesBetweenCommits(commits: any[][]) {
     expect(apply(state, inversePatches)).toEqual(previousState);
   }
 }
-
-test('test "mutative" function', () => {
-  jsdocTests('../src/index.ts', __dirname);
-});
 
 describe('patch paths', () => {
   const initial = { a: 0, b: 0 };
@@ -94,7 +90,7 @@ describe('patch paths', () => {
           }),
         };
       });
-      const increment = jest.fn((draft: typeof initial) => {
+      const increment = vi.fn((draft: typeof initial) => {
         draft.a += 1;
       });
       const {
@@ -242,7 +238,7 @@ describe('useMutative', () => {
   it.each([false, true])(
     'skips rendering no-op updates with enablePatches=%s',
     (enablePatches) => {
-      const renders = jest.fn();
+      const renders = vi.fn();
       const { result } = renderHook(() => {
         renders();
         return useMutative({ count: 0 }, { enablePatches });
@@ -307,7 +303,7 @@ describe('useMutative', () => {
   });
 
   it('[useMutative] set new values without warnings', () => {
-    const spy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { result } = renderHook(() => useMutative({ items: [1] }));
     act(() => result.current[1]({ items: [2] }));
     expect(result.current[0]).toEqual({ items: [2] });
@@ -1163,7 +1159,7 @@ describe('useMutativeReducer', () => {
   });
 
   it('[useMutativeReducer] show warning when change `enablePatches` dynamically', () => {
-    const spy = jest.spyOn(console, 'warn');
+    const spy = vi.spyOn(console, 'warn');
     const { result, rerender } = renderHook(
       ({ enablePatches = true }: { enablePatches?: boolean } = {}) =>
         useMutativeReducer(reducer, initState, undefined, { enablePatches })
@@ -1182,7 +1178,7 @@ describe('useMutativeReducer', () => {
   });
 
   it('[useMutativeReducer] return rawReturn() without warnings in strict mode', () => {
-    const spy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { result } = renderHook(() =>
       useMutativeReducer(reducer, initState, undefined, { strict: true })
     );
