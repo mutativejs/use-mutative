@@ -22,6 +22,7 @@ jobs:
         yarn install
         yarn build
         yarn test
+        yarn test:retention
       env:
         CI: true
 

@@ -40,10 +40,6 @@ interface Transition {
   base: Snapshot;
   patches: Patches;
   inversePatches: Patches;
-  /**
-   * The order in which the updates ran.
-   */
-  id: number;
 }
 
 /**
@@ -58,11 +54,9 @@ interface PatchesTracker {
    * The state of the last commit, which the patches of a render start from.
    */
   committed: Snapshot;
-  /**
-   * The update that produced each state, keyed by that state.
-   */
-  transitions: Map<Snapshot, Transition>;
-  lastId: number;
+  // React keeps pending snapshots alive. Discarded renders and intermediate
+  // states of a cancelled batch can be collected without another commit.
+  transitions: WeakMap<Snapshot, Transition>;
 }
 
 /**
@@ -85,12 +79,10 @@ function updateSnapshot(
 
   const next = { value };
   if (update) {
-    tracker.lastId += 1;
     tracker.transitions.set(next, {
       base,
       patches: update[1],
       inversePatches: update[2],
-      id: tracker.lastId,
     });
   }
   return next;
@@ -142,22 +134,16 @@ function usePatches(
   if (trackerRef.current === null) {
     trackerRef.current = {
       committed: state,
-      transitions: new Map(),
-      lastId: 0,
+      transitions: new WeakMap(),
     };
   }
   const tracker = trackerRef.current;
-  const { lastId } = tracker;
   useEffect(() => {
     tracker.committed = state;
-    // Keep the updates that ran after this render, and those that start from
-    // the committed state, which a later render can still apply.
-    tracker.transitions.forEach((transition, next) => {
-      if (transition.id <= lastId && transition.base !== state) {
-        tracker.transitions.delete(next);
-      }
-    });
-  });
+    // Cut the link to earlier snapshots without losing pending updates
+    // that start from this one.
+    tracker.transitions.delete(state);
+  }, [tracker, state]);
   return enablePatches ? getPatches(tracker, state) : null;
 }
 
