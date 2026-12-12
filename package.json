@@ -10,7 +10,6 @@
   "jsnext:main": "dist/index.esm.js",
   "react-native": "dist/index.esm.js",
   "typings": "dist/index.d.ts",
-  "source": "src/index.ts",
   "sideEffects": false,
   "files": [
     "dist"
