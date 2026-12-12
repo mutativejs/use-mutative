@@ -168,7 +168,7 @@ export function useCounterReducer() {
 
 By default, `path` is an array of keys and shortening an array produces a `replace` patch for its `length`. For [JSON Patch](https://jsonpatch.com/) operations on JSON objects and arrays, pass `enablePatches: { pathAsArray: false, arrayLengthAssignment: false }`. This gives you JSON Pointer paths and a `remove` patch for each removed index. The root path is `[]` by default and `""` with `pathAsArray: false`.
 
-React can commit an urgent update before an earlier `startTransition()` update, then replay the urgent update on top of the transition. If the replay starts from an older state, the hooks use a single `replace` patch at the root in each direction.
+React can commit an urgent update before an earlier, less urgent update of the same state, then replay the urgent update on top of the earlier one. This happens, for example, when the earlier update is in `startTransition()`, or with React 18 when it is in a timer or a network callback and the urgent update is in `flushSync()`. If the replay starts from an older state, the hooks use a single `replace` patch at the root in each direction.
 
 React can also run a setter before you enable patches or change their format. If the recorded patches are missing or incompatible with the current options, the hooks return root replacements in the current format.
 
