@@ -78,6 +78,9 @@ function updateSnapshot<S>(
       const value = recipe(draft);
       // Mutative would finish an async recipe after React had used its result.
       if (value instanceof Promise) {
+        // Throwing revokes the draft. A recipe that resumes after an await
+        // can then reject, even if React caught the synchronous error.
+        Promise.prototype.then.call(value, undefined, () => {});
         throw new Error(
           'Recipes and reducers in use-mutative must be synchronous, but this one returned a promise. To make a promise the state, pass it to the setter or return rawReturn(promise).'
         );

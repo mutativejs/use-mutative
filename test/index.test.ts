@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { vi } from 'vitest';
 import { act, render, renderHook } from '@testing-library/react';
 import { rawReturn, type Draft, apply } from 'mutative';
@@ -363,9 +364,8 @@ describe('useMutative', () => {
   });
 
   it.each([false, true])(
-    '[useMutative] throws for an async recipe with enablePatches: %s',
-    (enablePatches) => {
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    '[useMutative] rejects an async recipe that resumes after draft revocation with enablePatches=%s',
+    async (enablePatches) => {
       let updateState: Updater<{ count: number }> = () => {};
       function Counter() {
         const [, setState] = useMutative({ count: 0 }, { enablePatches });
@@ -376,15 +376,22 @@ describe('useMutative', () => {
       }
       render(React.createElement(Counter));
 
-      expect(() =>
-        act(() => {
-          // @ts-expect-error A recipe can't return a promise.
-          updateState(async (draft) => {
-            draft.count += 1;
-          });
-        })
-      ).toThrow('must be synchronous');
-      spy.mockRestore();
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(() =>
+          act(() => {
+            // @ts-expect-error A recipe can't return a promise.
+            updateState(async (draft) => {
+              await Promise.resolve();
+              draft.count += 1;
+            });
+          })
+        ).toThrow('must be synchronous');
+      } finally {
+        spy.mockRestore();
+      }
+      // Give Vitest a turn to report any unhandled rejection from the draft.
+      await setImmediate();
     }
   );
 
@@ -1308,27 +1315,38 @@ describe('useMutativeReducer', () => {
     expect(result.current[0]).toBe(promise);
   });
 
-  it('[useMutativeReducer] throws for an async reducer', () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // TypeScript already rejects an async reducer.
-    const asyncReducer: any = async (draft: Draft<{ count: number }>) => {
-      draft.count += 1;
-    };
-    let dispatch: (action: unknown) => void = () => {};
-    function Counter() {
-      const [, dispatchAction] = useMutativeReducer(asyncReducer, {
-        count: 0,
-      });
-      React.useEffect(() => {
-        dispatch = dispatchAction;
-      });
-      return null;
-    }
-    render(React.createElement(Counter));
+  it.each([false, true])(
+    '[useMutativeReducer] handles a late rejection from an async reducer with enablePatches=%s',
+    async (enablePatches) => {
+      async function asyncReducer(_draft: { count: number }) {
+        await Promise.resolve();
+        throw new Error('late rejection');
+      }
+      let dispatch: (action: unknown) => void = () => {};
+      function Counter() {
+        const [, dispatchAction] = useMutativeReducer(
+          // @ts-expect-error A reducer can't return a promise.
+          asyncReducer,
+          { count: 0 },
+          undefined,
+          { enablePatches }
+        );
+        React.useEffect(() => {
+          dispatch = dispatchAction;
+        });
+        return null;
+      }
+      render(React.createElement(Counter));
 
-    expect(() => act(() => dispatch({}))).toThrow('must be synchronous');
-    spy.mockRestore();
-  });
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(() => act(() => dispatch({}))).toThrow('must be synchronous');
+      } finally {
+        spy.mockRestore();
+      }
+      await setImmediate();
+    }
+  );
 
   it('[useMutativeReducer] show dispatch many times in one tick', () => {
     const { result } = renderHook(() =>
