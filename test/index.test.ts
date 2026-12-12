@@ -35,6 +35,93 @@ test('test "mutative" function', () => {
   jsdocTests('../src/index.ts', __dirname);
 });
 
+describe('patch paths', () => {
+  const initial = { a: 0, b: 0 };
+  const options = { enablePatches: { pathAsArray: false } } as const;
+
+  it('uses the empty JSON Pointer for replacements within a batch', () => {
+    const replacement = { a: 1, b: 0 };
+    const { result } = renderHook(
+      () =>
+        [
+          useMutative(initial, options),
+          useMutativeReducer(
+            (draft: typeof initial, action: 'reset' | 'increment') => {
+              if (action === 'reset') return rawReturn(replacement);
+              draft.b += 1;
+            },
+            initial,
+            undefined,
+            options
+          ),
+        ] as const
+    );
+    const [[, setState], [, dispatch]] = result.current;
+    act(() => {
+      setState(replacement);
+      setState((draft) => {
+        draft.b += 1;
+      });
+      dispatch('reset');
+      dispatch('increment');
+    });
+
+    for (const [state, , patches, inversePatches] of result.current) {
+      expect(patches).toEqual([
+        { op: 'replace', path: '', value: replacement },
+        { op: 'replace', path: '/b', value: 1 },
+      ]);
+      expect(inversePatches).toEqual([
+        { op: 'replace', path: '/b', value: 0 },
+        { op: 'replace', path: '', value: initial },
+      ]);
+      expect(apply(initial, patches)).toEqual(state);
+      expect(apply(state, inversePatches)).toEqual(initial);
+    }
+  });
+
+  itWithTransitions('uses the empty JSON Pointer for rebased updates', () => {
+    const { result } = renderHook(
+      () =>
+        [
+          useMutative(initial, options),
+          useMutativeReducer(
+            (draft: typeof initial, key: keyof typeof initial) => {
+              draft[key] += 1;
+            },
+            initial,
+            undefined,
+            options
+          ),
+        ] as const
+    );
+    const [[, setState], [, dispatch]] = result.current;
+    act(() => {
+      React.startTransition(() => {
+        setState((draft) => {
+          draft.a += 1;
+        });
+        dispatch('a');
+      });
+      setState((draft) => {
+        draft.b += 1;
+      });
+      dispatch('b');
+    });
+
+    const urgent = { a: 0, b: 1 };
+    for (const [state, , patches, inversePatches] of result.current) {
+      expect(state).toEqual({ a: 1, b: 1 });
+      expect(patches).toEqual([{ op: 'replace', path: '', value: state }]);
+      expect(inversePatches).toEqual([
+        { op: 'replace', path: '', value: urgent },
+      ]);
+      expect(apply(urgent, patches)).toEqual(state);
+      expect(apply(state, inversePatches)).toEqual(urgent);
+    }
+  });
+});
+
 describe('useMutative', () => {
   it('[useMutative] with normal init state', () => {
     const { result } = renderHook(() => useMutative({ items: [1] }));

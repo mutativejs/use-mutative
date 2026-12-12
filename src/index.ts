@@ -88,14 +88,26 @@ function updateSnapshot(
   return next;
 }
 
+function appendPatches(target: Patches, source: Patches, stringPaths: boolean) {
+  for (const patch of source) {
+    // Mutative 2.0.x uses [] for root replacements even with string paths.
+    target.push(
+      stringPaths && patch.path.length === 0 ? { ...patch, path: '' } : patch
+    );
+  }
+}
+
 /**
  * Returns the patches from the committed state to `state`, following the
  * updates that produced `state` back to the committed state.
  */
 function getPatches(
   { committed, transitions }: PatchesTracker,
-  state: Snapshot
+  state: Snapshot,
+  enablePatches: PatchesOptions
 ): [Patches, Patches] {
+  const stringPaths =
+    typeof enablePatches === 'object' && enablePatches.pathAsArray === false;
   const chain: Transition[] = [];
   let current = state;
   while (current !== committed) {
@@ -103,10 +115,10 @@ function getPatches(
     if (!transition) {
       // No updates lead from the committed state to `state`, as when React
       // rebased an update onto an older state: replace the whole state.
-      return [
-        [{ op: 'replace', path: [], value: state.value }],
-        [{ op: 'replace', path: [], value: committed.value }],
+      const replaceRoot = (value: unknown): Patches => [
+        { op: 'replace', path: stringPaths ? '' : [], value },
       ];
+      return [replaceRoot(state.value), replaceRoot(committed.value)];
     }
     chain.push(transition);
     current = transition.base;
@@ -114,10 +126,10 @@ function getPatches(
   const patches: Patches = [];
   const inversePatches: Patches = [];
   for (let index = chain.length - 1; index >= 0; index -= 1) {
-    for (const patch of chain[index].patches) patches.push(patch);
+    appendPatches(patches, chain[index].patches, stringPaths);
   }
   for (const transition of chain) {
-    for (const patch of transition.inversePatches) inversePatches.push(patch);
+    appendPatches(inversePatches, transition.inversePatches, stringPaths);
   }
   return [patches, inversePatches];
 }
@@ -129,7 +141,7 @@ function getPatches(
 function usePatches(
   trackerRef: { current: PatchesTracker | null },
   state: Snapshot,
-  enablePatches: unknown
+  enablePatches?: PatchesOptions
 ) {
   if (trackerRef.current === null) {
     trackerRef.current = {
@@ -144,7 +156,7 @@ function usePatches(
     // that start from this one.
     tracker.transitions.delete(state);
   }, [tracker, state]);
-  return enablePatches ? getPatches(tracker, state) : null;
+  return enablePatches ? getPatches(tracker, state, enablePatches) : null;
 }
 
 /**
