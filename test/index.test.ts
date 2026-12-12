@@ -26,6 +26,20 @@ const itWithTransitions = 'startTransition' in React ? it : it.skip;
  */
 const itWithActivity = 'Activity' in React ? it : it.skip;
 
+function expectAsyncRecipeError(action: () => void) {
+  const message = 'must be synchronous';
+  // React 17 and 18 also send the render error to jsdom's window.
+  function onError(event: ErrorEvent) {
+    if (event.error?.message?.includes(message)) event.preventDefault();
+  }
+  window.addEventListener('error', onError);
+  try {
+    expect(action).toThrow(message);
+  } finally {
+    window.removeEventListener('error', onError);
+  }
+}
+
 /**
  * Expects the patches of each commit to turn the state of the commit before it
  * into its state, and its inverse patches to turn its state back.
@@ -410,6 +424,7 @@ describe('useMutative', () => {
   it.each([false, true])(
     '[useMutative] rejects an async recipe that resumes after draft revocation with enablePatches=%s',
     async (enablePatches) => {
+      let resumed = false;
       let updateState: Updater<{ count: number }> = () => {};
       function Counter() {
         const [, setState] = useMutative({ count: 0 }, { enablePatches });
@@ -420,22 +435,19 @@ describe('useMutative', () => {
       }
       render(React.createElement(Counter));
 
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        expect(() =>
-          act(() => {
-            // @ts-expect-error A recipe can't return a promise.
-            updateState(async (draft) => {
-              await Promise.resolve();
-              draft.count += 1;
-            });
-          })
-        ).toThrow('must be synchronous');
-      } finally {
-        spy.mockRestore();
-      }
+      expectAsyncRecipeError(() =>
+        act(() => {
+          // @ts-expect-error A recipe can't return a promise.
+          updateState(async (draft) => {
+            await Promise.resolve();
+            resumed = true;
+            draft.count += 1;
+          });
+        })
+      );
       // Give Vitest a turn to report any unhandled rejection from the draft.
       await setImmediate();
+      expect(resumed).toBe(true);
     }
   );
 
@@ -448,14 +460,7 @@ describe('useMutative', () => {
       return null;
     }
 
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      expect(() => render(React.createElement(Counter))).toThrow(
-        'must be synchronous'
-      );
-    } finally {
-      spy.mockRestore();
-    }
+    expectAsyncRecipeError(() => render(React.createElement(Counter)));
   });
 
   it('[useMutative] accepts a replacement with a then method from another realm', () => {
@@ -1394,8 +1399,10 @@ describe('useMutativeReducer', () => {
   it.each([false, true])(
     '[useMutativeReducer] handles a late rejection from an async reducer with enablePatches=%s',
     async (enablePatches) => {
+      let resumed = false;
       async function asyncReducer(_draft: { count: number }) {
         await Promise.resolve();
+        resumed = true;
         throw new Error('late rejection');
       }
       let dispatch: (action: unknown) => void = () => {};
@@ -1414,13 +1421,9 @@ describe('useMutativeReducer', () => {
       }
       render(React.createElement(Counter));
 
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        expect(() => act(() => dispatch({}))).toThrow('must be synchronous');
-      } finally {
-        spy.mockRestore();
-      }
+      expectAsyncRecipeError(() => act(() => dispatch({})));
       await setImmediate();
+      expect(resumed).toBe(true);
     }
   );
 
