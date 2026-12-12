@@ -17,7 +17,7 @@ import {
   useEffect,
 } from 'react';
 
-type DraftFunction<S> = (draft: Draft<S>) => void | S;
+type DraftFunction<S> = (draft: Draft<S>) => void | S | Draft<S>;
 type Updater<S> = (value: S | (() => S) | DraftFunction<S>) => void;
 
 type InitialValue<I extends any> = I extends (...args: any) => infer R ? R : I;

@@ -292,6 +292,26 @@ describe('useMutative', () => {
     expect(state2).toEqual([1, 2]);
   });
 
+  it('[useMutative] accepts a generic recipe that returns its draft', () => {
+    function useList<T>(initial: T[]) {
+      const [items, setItems, patches, inverse] = useMutative(initial, {
+        enablePatches: true,
+      });
+      const reverse = () => setItems((draft) => draft.reverse());
+      return { items, reverse, patches, inverse };
+    }
+
+    const initial = [{ id: 1 }, { id: 2 }];
+    const { result } = renderHook(() => useList(initial));
+    act(() => result.current.reverse());
+
+    const { items, patches, inverse } = result.current;
+    expect(items).toEqual([{ id: 2 }, { id: 1 }]);
+    expect(initial).toEqual([{ id: 1 }, { id: 2 }]);
+    expect(apply(initial, patches)).toEqual(items);
+    expect(apply(items, inverse)).toEqual(initial);
+  });
+
   it('[useMutative] array state with new value', () => {
     const source: Readonly<number[]> = [1];
 
