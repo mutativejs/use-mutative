@@ -3,3 +3,7 @@ packages:
 
 onlyBuiltDependencies:
   - esbuild
+
+overrides:
+  # TypeDoc 0.28.17 still requests minimatch 9, which has no patched release.
+  'typedoc@0.28.17>minimatch': '11.0.12'
