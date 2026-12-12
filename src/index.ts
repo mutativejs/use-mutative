@@ -30,11 +30,14 @@ type Result<S, O extends PatchesOptions, F extends boolean> = O extends
     ? [Immutable<S>, Updater<S>]
     : [S, Updater<S>];
 
-/**
- * An update that turned `base` into the state that it is stored under.
- */
+// React can reach the same value through different updates. Give each result
+// its own identity so that one update cannot overwrite another's patches.
+interface Snapshot {
+  value: unknown;
+}
+
 interface Transition {
-  base: unknown;
+  base: Snapshot;
   patches: Patches;
   inversePatches: Patches;
   /**
@@ -54,29 +57,39 @@ interface PatchesTracker {
   /**
    * The state of the last commit, which the patches of a render start from.
    */
-  committed: unknown;
+  committed: Snapshot;
   /**
    * The update that produced each state, keyed by that state.
    */
-  transitions: Map<unknown, Transition>;
+  transitions: Map<Snapshot, Transition>;
   lastId: number;
 }
 
 /**
- * Stores the patches of an update under the state that it produced, and
- * returns that state.
+ * Keep React's Object.is bailouts, including a batch that returns to the
+ * committed value. In particular, +0 and -0 are different state values.
  */
-function recordTransition(
+function updateSnapshot(
   tracker: PatchesTracker,
-  base: unknown,
-  [next, patches, inversePatches]: [unknown, Patches, Patches]
+  base: Snapshot,
+  recipe: (draft: any) => void,
+  options?: Options<PatchesOptions, boolean>
 ) {
-  if (!Object.is(next, base)) {
+  const result = create(base.value, recipe, options);
+  const update = options?.enablePatches
+    ? (result as [unknown, Patches, Patches])
+    : null;
+  const value = update ? update[0] : result;
+  if (Object.is(value, tracker.committed.value)) return tracker.committed;
+  if (Object.is(value, base.value)) return base;
+
+  const next = { value };
+  if (update) {
     tracker.lastId += 1;
     tracker.transitions.set(next, {
       base,
-      patches,
-      inversePatches,
+      patches: update[1],
+      inversePatches: update[2],
       id: tracker.lastId,
     });
   }
@@ -89,20 +102,18 @@ function recordTransition(
  */
 function getPatches(
   { committed, transitions }: PatchesTracker,
-  state: unknown
+  state: Snapshot
 ): [Patches, Patches] {
   const chain: Transition[] = [];
   let current = state;
-  while (!Object.is(current, committed)) {
+  while (current !== committed) {
     const transition = transitions.get(current);
-    // A chain cannot hold more updates than there are, unless it goes round
-    // a cycle of states.
-    if (!transition || chain.length === transitions.size) {
+    if (!transition) {
       // No updates lead from the committed state to `state`, as when React
       // rebased an update onto an older state: replace the whole state.
       return [
-        [{ op: 'replace', path: [], value: state }],
-        [{ op: 'replace', path: [], value: committed }],
+        [{ op: 'replace', path: [], value: state.value }],
+        [{ op: 'replace', path: [], value: committed.value }],
       ];
     }
     chain.push(transition);
@@ -125,7 +136,7 @@ function getPatches(
  */
 function usePatches(
   trackerRef: { current: PatchesTracker | null },
-  state: unknown,
+  state: Snapshot,
   enablePatches: unknown
 ) {
   if (trackerRef.current === null) {
@@ -142,7 +153,7 @@ function usePatches(
     // Keep the updates that ran after this render, and those that start from
     // the committed state, which a later render can still apply.
     tracker.transitions.forEach((transition, next) => {
-      if (transition.id <= lastId && !Object.is(transition.base, state)) {
+      if (transition.id <= lastId && transition.base !== state) {
         tracker.transitions.delete(next);
       }
     });
@@ -186,11 +197,11 @@ function useMutative<
   options?: Options<O, F>
 ) {
   const trackerRef = useRef<PatchesTracker | null>(null);
-  const [state, setState] = useState(() =>
-    typeof initialValue === 'function' ? initialValue() : initialValue
-  );
+  const [state, setState] = useState<Snapshot>(() => ({
+    value: typeof initialValue === 'function' ? initialValue() : initialValue,
+  }));
   const updateState = useCallback((updater: any) => {
-    setState((latest: any) => {
+    setState((latest) => {
       const updaterFn =
         typeof updater === 'function'
           ? updater
@@ -200,15 +211,14 @@ function useMutative<
               typeof updater === 'object' && updater !== null
                 ? rawReturn(updater)
                 : updater;
-      const result: any = create(latest, updaterFn, options);
-      return options?.enablePatches
-        ? recordTransition(trackerRef.current!, latest, result)
-        : result;
+      return updateSnapshot(trackerRef.current!, latest, updaterFn, options);
     });
   }, []);
   const patches = usePatches(trackerRef, state, options?.enablePatches);
   return (
-    patches ? [state, updateState, ...patches] : [state, updateState]
+    patches
+      ? [state.value, updateState, ...patches]
+      : [state.value, updateState]
   ) as Result<InitialValue<S>, O, F>;
 }
 
@@ -320,28 +330,27 @@ function useMutativeReducer<
   options?: Options<O, F>
 ): ReducerResult<S, A, O, F> {
   const trackerRef = useRef<PatchesTracker | null>(null);
-  const cachedReducer: any = useMemo(
-    () => (state: any, action: any) => {
-      const result: any = create(
+  const cachedReducer = useMemo(
+    () => (state: Snapshot, action: A) =>
+      updateSnapshot(
+        trackerRef.current!,
         state,
         (draft) => reducer(draft, action),
         options
-      );
-      return options?.enablePatches
-        ? recordTransition(trackerRef.current!, state, result)
-        : result;
-    },
+      ),
     [reducer]
   );
-  const result: any = useReducer(
+  const [state, dispatch] = useReducer(
     cachedReducer,
-    initializerArg as any,
-    initializer as any
+    initializerArg,
+    (arg) => ({
+      value: initializer ? initializer(arg) : arg,
+    })
   );
-  const patches = usePatches(trackerRef, result[0], options?.enablePatches);
-  return patches
-    ? ([result[0], result[1], ...patches] as ReducerResult<S, A, O, F>)
-    : result;
+  const patches = usePatches(trackerRef, state, options?.enablePatches);
+  return (
+    patches ? [state.value, dispatch, ...patches] : [state.value, dispatch]
+  ) as ReducerResult<S, A, O, F>;
 }
 
 export {

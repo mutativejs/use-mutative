@@ -637,6 +637,48 @@ describe('useMutative', () => {
     }
   );
 
+  itWithTransitions(
+    '[useMutative] keeps the sign of zero when replaying a pending update',
+    () => {
+      const { result } = renderHook(() =>
+        useMutative(1, { enablePatches: true })
+      );
+      const [, setState] = result.current;
+      act(() => {
+        React.startTransition(() => setState(-0));
+        // These urgent updates visit +0 and return to 1. When React replays
+        // them on top of the transition they both leave -0 alone.
+        setState((n) => (n === 1 ? 0 : n));
+        setState((n) => (Object.is(n, 0) ? 1 : n));
+      });
+
+      const [state, , patches, inversePatches] = result.current;
+      expect(state).toBe(-0);
+      expect(patches).toEqual([{ op: 'replace', path: [], value: -0 }]);
+      expect(inversePatches).toEqual([{ op: 'replace', path: [], value: 1 }]);
+    }
+  );
+
+  itWithTransitions(
+    '[useMutative] bails out when a transition reaches the value already committed',
+    () => {
+      const commits: number[] = [];
+      const { result } = renderHook(() => {
+        const value = useMutative(1, { enablePatches: true });
+        React.useEffect(() => {
+          commits.push(value[0]);
+        });
+        return value;
+      });
+      const [, setState] = result.current;
+      act(() => {
+        React.startTransition(() => setState(2));
+        setState(2);
+      });
+      expect(commits).toEqual([1, 2]);
+    }
+  );
+
   it('[useMutative] with patches of updates that return to an earlier state', () => {
     const first = { count: 1 };
     const second = { count: 2 };
@@ -656,6 +698,11 @@ describe('useMutative', () => {
     });
 
     expect(result.current[0]).toBe(first);
+    expect(result.current[2].map((patch) => patch.value)).toEqual([
+      first,
+      second,
+      first,
+    ]);
     expectPatchesBetweenCommits(commits);
   });
 
