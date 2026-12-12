@@ -242,6 +242,29 @@ describe('patch paths', () => {
   });
 });
 
+it('both hooks can replace and clear a promise in a state field', () => {
+  type State = { request: Promise<number> | null };
+  const initial: State = { request: null };
+  const options = { enablePatches: true } as const;
+  function setRequest(draft: State, request: State['request']) {
+    draft.request = request;
+  }
+  const { result } = renderHook(() => ({
+    state: useMutative(initial, options),
+    reducer: useMutativeReducer(setRequest, initial, undefined, options),
+  }));
+
+  for (const request of [Promise.resolve(1), Promise.resolve(2), null]) {
+    const { state, reducer } = result.current;
+    act(() => {
+      state[1]((draft) => setRequest(draft, request));
+      reducer[1](request);
+    });
+    expect(result.current.state[0].request).toBe(request);
+    expect(result.current.reducer[0].request).toBe(request);
+  }
+});
+
 describe('useMutative', () => {
   it.each([false, true])(
     'skips rendering no-op updates with enablePatches=%s',
@@ -369,7 +392,7 @@ describe('useMutative', () => {
     expect(apply(nextState, inversePatches)).toEqual(baseState);
   });
 
-  it('[useMutative] sets a promise passed to the setter as the state', () => {
+  it('[useMutative] distinguishes a direct promise value from a recipe result', () => {
     const promise = Promise.resolve(1);
     const { result } = renderHook(() =>
       useMutative<Promise<number> | null, false, true>(null, {
@@ -1355,7 +1378,7 @@ describe('useMutativeReducer', () => {
     spy.mockRestore();
   });
 
-  it('[useMutativeReducer] sets a promise returned with rawReturn() as the state', () => {
+  it('[useMutativeReducer] honors rawReturn() for a promise value', () => {
     const promise = Promise.resolve(1);
     const { result } = renderHook(() =>
       useMutativeReducer(

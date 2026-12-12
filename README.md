@@ -84,11 +84,11 @@ export function useTodos() {
 }
 ```
 
-When you edit a draft, return nothing. The braces around `draft.push(text)` keep the updater from returning the new array length. The updater must be synchronous. To store a promise as the state, pass the promise itself.
+When you edit a draft, return nothing. The braces around `draft.push(text)` keep the updater from returning the new array length. The updater must be [synchronous](#asynchronous-work).
 
 ### useMutativeReducer()
 
-`useMutativeReducer(reducer, initializerArg, initializer?, options?)` returns `[state, dispatch]` by default. For each action, the reducer can edit the draft and return nothing, or return a replacement state. The reducer must be synchronous, too.
+`useMutativeReducer(reducer, initializerArg, initializer?, options?)` returns `[state, dispatch]` by default. For each action, the reducer can edit the draft and return nothing, or return a replacement state. The reducer must also be [synchronous](#asynchronous-work).
 
 ```tsx
 import { rawReturn, type Draft } from 'mutative';
@@ -125,6 +125,12 @@ export function Counter() {
 The reset action returns `initialState`, which contains no drafts. Wrapping it in [`rawReturn()`](https://mutative.js.org/docs/api-reference/rawreturn/) lets Mutative skip the draft search outside strict mode and avoids a development warning. Only use `rawReturn()` when the entire value is free of drafts.
 
 See the [API reference](https://github.com/mutativejs/use-mutative/blob/main/docs/modules.md) for the full TypeScript signatures.
+
+### Asynchronous work
+
+Await a request in an event handler, then pass the result to the setter or dispatch an action. Updaters and reducers cannot return a promise. Mutative revokes the draft when the callback returns, so you cannot use it after an `await`.
+
+If you need to keep the promise itself, store it in a field such as `{ request: promise }`. With the default options, Mutative cannot use a promise as the root state for the next update.
 
 ### Patches
 

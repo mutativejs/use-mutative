@@ -76,7 +76,7 @@ function assertSynchronous(value: unknown) {
     return;
   }
   throw new Error(
-    'Recipes and reducers in use-mutative must be synchronous, but this one returned a promise. To make a promise the state, pass it to the setter or return rawReturn(promise).'
+    'Recipes and reducers in use-mutative must be synchronous and cannot return a promise.'
   );
 }
 
