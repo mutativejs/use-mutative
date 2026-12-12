@@ -1,4 +1,5 @@
 import { setImmediate } from 'node:timers/promises';
+import { runInNewContext } from 'node:vm';
 import { vi } from 'vitest';
 import { act, render, renderHook } from '@testing-library/react';
 import { rawReturn, type Draft, apply } from 'mutative';
@@ -394,6 +395,38 @@ describe('useMutative', () => {
       await setImmediate();
     }
   );
+
+  it('[useMutative] rejects a recipe returning a promise from another realm', () => {
+    const promise: Promise<number> = runInNewContext('Promise.resolve(1)');
+    expect(promise).not.toBeInstanceOf(Promise);
+    function Counter() {
+      const [, update] = useMutative<Promise<number> | null>(null);
+      React.useEffect(() => update(() => promise), [update]);
+      return null;
+    }
+
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(() => render(React.createElement(Counter))).toThrow(
+        'must be synchronous'
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('[useMutative] accepts a replacement with a then method from another realm', () => {
+    const onThen = vi.fn<() => void>();
+    const replace: (items: number[]) => { items: number[] } = runInNewContext(
+      'items => ({ items, then: onThen, [Symbol.toStringTag]: "Promise" })',
+      { onThen }
+    );
+    const { result } = renderHook(() => useMutative({ items: [1] }));
+    act(() => result.current[1]((draft) => replace(draft.items)));
+    expect(result.current[0]).toHaveProperty('then', onThen);
+    expect(result.current[0].items).toEqual([1]);
+    expect(onThen).not.toHaveBeenCalled();
+  });
 
   it('[useMutative] with initializer', () => {
     const { result } = renderHook(() =>

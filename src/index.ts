@@ -62,6 +62,24 @@ interface PatchesTracker {
   transitions: WeakMap<Snapshot, Transition>;
 }
 
+function assertSynchronous(value: unknown) {
+  if (value === null || typeof value !== 'object') return;
+  // Skip ordinary local replacements, including rawReturn() wrappers.
+  if (value instanceof Object && !(value instanceof Promise)) return;
+
+  try {
+    // Native then recognizes promises from other realms without reading a
+    // user-defined `then`. It also handles rejections after draft revocation.
+    Promise.prototype.then.call(value, undefined, () => {});
+  } catch {
+    // A foreign object or an object with no prototype need not be a promise.
+    return;
+  }
+  throw new Error(
+    'Recipes and reducers in use-mutative must be synchronous, but this one returned a promise. To make a promise the state, pass it to the setter or return rawReturn(promise).'
+  );
+}
+
 /**
  * Keep React's Object.is bailouts, including a batch that returns to the
  * committed value. In particular, +0 and -0 are different state values.
@@ -76,15 +94,7 @@ function updateSnapshot<S>(
     base.value as S,
     (draft: Draft<S>) => {
       const value = recipe(draft);
-      // Mutative would finish an async recipe after React had used its result.
-      if (value instanceof Promise) {
-        // Throwing revokes the draft. A recipe that resumes after an await
-        // can then reject, even if React caught the synchronous error.
-        Promise.prototype.then.call(value, undefined, () => {});
-        throw new Error(
-          'Recipes and reducers in use-mutative must be synchronous, but this one returned a promise. To make a promise the state, pass it to the setter or return rawReturn(promise).'
-        );
-      }
+      assertSynchronous(value);
       return value;
     },
     options
