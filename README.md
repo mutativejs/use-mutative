@@ -108,7 +108,9 @@ More detail about `use-mutative` can be found in [API docs](https://github.com/m
 
 ### Patches
 
-Use `{ enablePatches: true }` to get the patches and inverse patches of the latest updates as the third and fourth tuple entries. They are reset after every render, so a render without updates returns empty arrays.
+With `{ enablePatches: true }`, both hooks return patches and inverse patches as the third and fourth tuple entries. The patches take the last committed state to the state of the current render. The inverse patches take it back.
+
+React can render more than once before committing an update. The starting point changes only when React commits. On the first render, or when the state is unchanged since the last commit, both arrays are empty.
 
 ```tsx
 import { useMutative } from 'use-mutative';
@@ -122,7 +124,7 @@ export function useCounter() {
 }
 ```
 
-For `useMutativeReducer()`, pass `undefined` as the third argument if you don't need an initializer:
+For `useMutativeReducer()`, pass `undefined` as the third argument if you don't need an initializer.
 
 ```tsx
 import { useMutativeReducer } from 'use-mutative';
@@ -140,15 +142,17 @@ export function useCounterReducer() {
 }
 ```
 
-Patches follow [JSON Patch](https://jsonpatch.com/), except that by default `path` is an array of keys and an array that gets shorter gets a `replace` patch of its `length`. Pass `enablePatches: { pathAsArray: false, arrayLengthAssignment: false }` to get JSON Pointer paths and a `remove` patch for each removed index instead.
+By default, `path` is an array of keys and shortening an array produces a `replace` patch for its `length`. For [JSON Patch](https://jsonpatch.com/) operations on JSON objects and arrays, pass `enablePatches: { pathAsArray: false, arrayLengthAssignment: false }`. This gives you JSON Pointer paths and a `remove` patch for each removed index. The root path is `[]` by default and `""` with `pathAsArray: false`.
 
-When an update in `startTransition()` is followed by a more urgent update of the same state, React renders the urgent update first, then applies it again after the transition update. The patches of that second render replace the whole state, with a `replace` patch of the root path `[]`.
+React can commit an urgent update before an earlier `startTransition()` update, then replay the urgent update on top of the transition. If the replay starts from an older state, the hooks use a single `replace` patch at the root in each direction.
+
+React can also run a setter before you enable patches or change their format. If the recorded patches are missing or incompatible with the current options, the hooks return root replacements in the current format.
 
 Since Mutative v2 (see the [migration guide](https://mutative.js.org/docs/advanced-guides/migration-v2#patches)):
 
 - The patches of a nested draft come before those of its parents, as in Immer. Applying them gives the same state as before, but tests that pin the patches of Mutative v1 may need new snapshots.
 - A patch value can be the same object that the next state holds, and with `enableAutoFreeze` it is frozen with the state. Copy a patch value before you change it.
-- A new state that replaces the current one, whether passed to the setter of `useMutative()` or returned from a recipe or a reducer, yields a `replace` patch of the root path `[]`. `apply()` with `mutable: true` throws for such a patch, since it cannot replace the state in place.
+- Passing a new state to the setter of `useMutative()` or returning one from a recipe or reducer produces a `replace` patch at the root. Use `apply(state, patches)` for root replacements. Passing `mutable: true` throws because the state cannot be replaced in place.
 
 ## License
 
