@@ -1,0 +1,228 @@
+import { act, render, renderHook } from '@testing-library/react';
+import { apply } from 'mutative';
+import React from 'react';
+import { flushSync } from 'react-dom';
+import { vi } from 'vitest';
+
+import { useMutative, type Result } from '../src/index';
+
+class Box {
+  value = 0;
+}
+
+function markBox(value: unknown) {
+  if (value instanceof Box) return 'immutable' as const;
+}
+
+function Child({ update }: { update: () => void }) {
+  React.useLayoutEffect(update, [update]);
+  return null;
+}
+
+it.each(['render', 'child layout effect', 'callback ref'])(
+  'applies the new mark before a setter runs during %s',
+  (phase) => {
+    const initial = { box: new Box() };
+    const commits: Result<typeof initial, true, boolean>[] = [];
+    function Parent({ active }: { active: boolean }) {
+      const result = useMutative(initial, {
+        enablePatches: true,
+        enableAutoFreeze: active,
+        mark: (value) => (active ? markBox(value) : undefined),
+      });
+      const [state, update] = result;
+      const increment = () => {
+        if (active && state.box.value === 0) {
+          update((draft) => {
+            draft.box.value++;
+          });
+        }
+      };
+      React.useLayoutEffect(() => {
+        commits.push(result);
+      });
+      if (phase === 'render') increment();
+      return React.createElement(
+        'div',
+        {
+          ref: (node: HTMLDivElement | null) => {
+            if (node && phase === 'callback ref') increment();
+          },
+        },
+        state.box.value,
+        phase === 'child layout effect'
+          ? React.createElement(Child, { update: increment })
+          : null
+      );
+    }
+
+    const { container, rerender } = render(
+      React.createElement(Parent, { active: false })
+    );
+    const firstSetter = commits[0][1];
+    rerender(React.createElement(Parent, { active: true }));
+    const [state, setter, patches, inverse] = commits.at(-1)!;
+    expect(initial.box.value).toBe(0);
+    expect(container.textContent).toBe('1');
+    expect(setter).toBe(firstSetter);
+    expect(state.box).not.toBe(initial.box);
+    expect(Object.isFrozen(state)).toBe(true);
+    expect(patches).toEqual([
+      { op: 'replace', path: ['box', 'value'], value: 1 },
+    ]);
+    expect(apply(initial, patches, { mark: markBox })).toEqual(state);
+    expect(apply(state, inverse, { mark: markBox })).toEqual(initial);
+  }
+);
+
+it('uses the current freeze and patch options for render-phase updates', () => {
+  const { result, rerender } = renderHook(
+    ({ value }: { value: number }) => {
+      const enabled = value === 1;
+      const result = useMutative(
+        { value: 0 },
+        {
+          enableAutoFreeze: enabled,
+          enablePatches: { pathAsArray: !enabled },
+        }
+      );
+      if (result[0].value !== value) {
+        result[1]((draft) => {
+          draft.value = value;
+        });
+      }
+      return result;
+    },
+    { initialProps: { value: 0 } }
+  );
+  rerender({ value: 1 });
+  expect(Object.isFrozen(result.current[0])).toBe(true);
+  expect(result.current[2]).toEqual([
+    { op: 'replace', path: '/value', value: 1 },
+  ]);
+  rerender({ value: 2 });
+  expect(Object.isFrozen(result.current[0])).toBe(false);
+  expect(result.current[2]).toEqual([
+    { op: 'replace', path: ['value'], value: 2 },
+  ]);
+});
+
+it('can disable strict mode in the render that reads a class instance', () => {
+  const { result, rerender } = renderHook(
+    ({ strict }: { strict: boolean }) => {
+      const [state, set] = useMutative(
+        { box: new Box(), value: -1 },
+        { strict }
+      );
+      if (!strict && state.value === -1) {
+        set((draft) => {
+          draft.value = draft.box.value;
+        });
+      }
+      return state;
+    },
+    { initialProps: { strict: true } }
+  );
+  rerender({ strict: false });
+  expect(result.current.value).toBe(0);
+});
+
+describe.skipIf(!('startTransition' in React))('concurrent rendering', () => {
+  it.each([false, true])(
+    'isolates a suspended render from the visible tree (render-phase edit: %s)',
+    (edit) => {
+      const initial = { box: new Box(), visible: 0 };
+      const pending = new Promise<never>(() => {});
+      const suspended = vi.fn<() => void>();
+      const commits: Result<typeof initial, true, boolean>[] = [];
+      function Blocker(): never {
+        suspended();
+        throw pending;
+      }
+      function Parent({ blocked }: { blocked: boolean }) {
+        const result = useMutative(initial, {
+          mark: blocked ? markBox : undefined,
+          enableAutoFreeze: blocked,
+          enablePatches: true,
+        });
+        React.useLayoutEffect(() => {
+          commits.push(result);
+        });
+        const [state, set] = result;
+        if (edit && blocked && state.box.value === 0) {
+          set((draft) => {
+            draft.box.value++;
+          });
+        }
+        return blocked
+          ? React.createElement(Blocker)
+          : React.createElement(
+              'div',
+              null,
+              state.box.value,
+              '/',
+              state.visible
+            );
+      }
+      const tree = (blocked: boolean) =>
+        React.createElement(
+          React.Suspense,
+          { fallback: 'loading' },
+          React.createElement(Parent, { blocked })
+        );
+      const { container, rerender } = render(tree(false));
+      const [, update] = commits[0];
+      act(() => React.startTransition(() => rerender(tree(true))));
+      expect(suspended).toHaveBeenCalled();
+      expect(container.textContent).toBe('0/0');
+      act(() =>
+        update((draft) => {
+          draft.visible++;
+        })
+      );
+      const [state, , patches, inverse] = commits.at(-1)!;
+      expect(container.textContent).toBe('0/1');
+      expect(initial.box.value).toBe(0);
+      expect(state.box).toBe(initial.box);
+      expect(Object.isFrozen(state)).toBe(false);
+      expect(apply(initial, patches)).toEqual(state);
+      expect(apply(state, inverse)).toEqual(initial);
+
+      // A discarded render-phase update may leave a gap in the queue.
+      // React should still bail out of a redundant commit.
+      rerender(tree(false));
+      const count = commits.length;
+      act(() => update(state));
+      expect(commits).toHaveLength(count);
+    }
+  );
+
+  it('replays a no-op after a skipped update in Strict Mode', () => {
+    const { result } = renderHook(
+      () => useMutative({ n: 0, other: 0 }, { enablePatches: true }),
+      { wrapper: React.StrictMode }
+    );
+    const [, update] = result.current;
+    const reset = () =>
+      update((draft) => {
+        draft.n = 0;
+      });
+    act(() => {
+      React.startTransition(() =>
+        update((draft) => {
+          draft.n = 1;
+        })
+      );
+      flushSync(() => {
+        update((draft) => {
+          draft.other++;
+        });
+        update(() => {});
+      });
+      // Reset looks redundant on the urgent state, but must be replayed
+      // after the pending change to n.
+      flushSync(reset);
+    });
+    expect(result.current[0]).toEqual({ n: 0, other: 1 });
+  });
+});

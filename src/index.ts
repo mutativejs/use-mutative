@@ -210,6 +210,81 @@ function applyUpdater(draft: unknown, updater: unknown) {
     : updater;
 }
 
+type StateOptions = Options<PatchesOptions, boolean>;
+
+interface StateUpdate {
+  id: number;
+  updater: unknown;
+  eager?: { base: Snapshot; next: Snapshot };
+}
+
+/**
+ * React's reducer supplies the options of the render applying an update.
+ * Keep the setter's eager no-op bailout only when all earlier updates have
+ * committed. An update that is a no-op now can matter after a transition.
+ */
+function createStateQueue() {
+  let idle: { state: Snapshot; options?: StateOptions } | undefined;
+  let lastDispatched = 0;
+  const lastApplied = new WeakMap<Snapshot, number>();
+  const trackerRef: { current: PatchesTracker | null } = { current: null };
+
+  function run(base: Snapshot, updater: unknown, options?: StateOptions) {
+    return updateSnapshot(
+      trackerRef.current!,
+      base,
+      (draft) => applyUpdater(draft, updater),
+      options
+    );
+  }
+
+  return {
+    trackerRef,
+    beginRender() {
+      // A child ref or layout effect can run before our layout effect. Only
+      // invalidate the cache here. A suspended render must never publish
+      // its options or state to the visible tree.
+      idle = undefined;
+    },
+    commit(state: Snapshot, options?: StateOptions) {
+      // A discarded render-phase update can leave a gap. In that case
+      // leave no-op detection to React, just as for a pending transition.
+      if ((lastApplied.get(state) ?? 0) === lastDispatched) {
+        idle = { state, options };
+      }
+    },
+    dispatch(updater: unknown, send: Dispatch<StateUpdate>) {
+      let eager: StateUpdate['eager'];
+      if (idle) {
+        const { state, options } = idle;
+        try {
+          const next = run(state, updater, options);
+          if (next === state) return;
+          eager = { base: state, next };
+        } catch {
+          // Let the reducer throw in render so error boundaries can handle it.
+        }
+      }
+      idle = undefined;
+      send({ id: ++lastDispatched, updater, eager });
+    },
+    reduce(state: Snapshot, action: StateUpdate, options?: StateOptions) {
+      // Reuse an eager result only on its original base. A rebase needs to
+      // evaluate the recipe against the new state.
+      const next =
+        action.eager?.base === state
+          ? action.eager.next
+          : run(state, action.updater, options);
+      // An urgent update can skip a transition, and Strict Mode may evaluate
+      // a reducer twice. Only consecutive actions can establish an idle queue.
+      if ((lastApplied.get(state) ?? 0) === action.id - 1) {
+        lastApplied.set(next, action.id);
+      }
+      return next;
+    },
+  };
+}
+
 /**
  * `useMutative` is a hook that is similar to `useState` but it uses `mutative` to handle the state updates.
  *
@@ -245,30 +320,27 @@ function useMutative<
    */
   options?: Options<O, F>
 ) {
-  const trackerRef = useRef<PatchesTracker | null>(null);
-  const optionsRef = useRef<Options<PatchesOptions, boolean> | undefined>(
-    options
+  const [queue] = useState(createStateQueue);
+  queue.beginRender();
+  const [state, send] = useReducer(
+    (base: Snapshot, action: StateUpdate) =>
+      queue.reduce(base, action, options),
+    initialValue,
+    (initial) => ({
+      value: typeof initial === 'function' ? initial() : initial,
+    })
   );
-  const [state, setState] = useState<Snapshot>(() => ({
-    value: typeof initialValue === 'function' ? initialValue() : initialValue,
-  }));
-  // Sync options on commit before component layout effects run, without
-  // letting discarded concurrent renders overwrite committed options.
   useIsomorphicLayoutEffect(() => {
-    optionsRef.current = options;
-  }, [options]);
-  const updateState = useCallback((updater: unknown) => {
-    setState((base) =>
-      updateSnapshot(
-        trackerRef.current!,
-        base,
-        (draft) => applyUpdater(draft, updater),
-        optionsRef.current
-      )
-    );
-  }, []);
+    queue.commit(state, options);
+  });
+  const updateState = useCallback(
+    (updater: unknown) => {
+      queue.dispatch(updater, send);
+    },
+    [queue, send]
+  );
 
-  const patches = usePatches(trackerRef, state, options?.enablePatches);
+  const patches = usePatches(queue.trackerRef, state, options?.enablePatches);
   return (
     patches
       ? [state.value, updateState, ...patches]
