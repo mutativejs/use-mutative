@@ -15,7 +15,11 @@ import {
   useRef,
   type Dispatch,
   useEffect,
+  useLayoutEffect,
 } from 'react';
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type DraftFunction<S> = (draft: Draft<S>) => void | S | Draft<S>;
 type Updater<S> = (value: S | (() => S) | DraftFunction<S>) => void;
@@ -56,7 +60,6 @@ interface PatchesTracker {
    * The state of the last commit, which the patches of a render start from.
    */
   committed: Snapshot;
-  options?: Options<PatchesOptions, boolean>;
   // React keeps pending snapshots alive. Discarded renders and intermediate
   // states of a cancelled batch can be collected without another commit.
   transitions: WeakMap<Snapshot, Transition>;
@@ -181,12 +184,11 @@ function getPatches(
 function usePatches(
   trackerRef: { current: PatchesTracker | null },
   state: Snapshot,
-  options?: Options<PatchesOptions, boolean>
+  enablePatches?: PatchesOptions
 ) {
   if (trackerRef.current === null) {
     trackerRef.current = {
       committed: state,
-      options,
       transitions: new WeakMap(),
     };
   }
@@ -195,14 +197,11 @@ function usePatches(
   const tracker = trackerRef.current;
   useEffect(() => {
     tracker.committed = state;
-    tracker.options = options;
     // Cut the link to earlier snapshots without losing pending updates
     // that start from this one.
     tracker.transitions.delete(state);
-  }, [tracker, state, options]);
-  return options?.enablePatches
-    ? getPatches(tracker, state, options.enablePatches)
-    : null;
+  }, [tracker, state]);
+  return enablePatches ? getPatches(tracker, state, enablePatches) : null;
 }
 
 function applyUpdater(draft: unknown, updater: unknown) {
@@ -249,22 +248,29 @@ function useMutative<
   options?: Options<O, F>
 ) {
   const trackerRef = useRef<PatchesTracker | null>(null);
+  const optionsRef = useRef<Options<PatchesOptions, boolean> | undefined>(
+    options
+  );
   const [state, setState] = useState<Snapshot>(() => ({
     value: typeof initialValue === 'function' ? initialValue() : initialValue,
   }));
+  // Sync options on commit before component layout effects run, without
+  // letting discarded concurrent renders overwrite committed options.
+  useIsomorphicLayoutEffect(() => {
+    optionsRef.current = options;
+  }, [options]);
   const updateState = useCallback((updater: unknown) => {
-    setState((base) => {
-      const tracker = trackerRef.current!;
-      return updateSnapshot(
-        tracker,
+    setState((base) =>
+      updateSnapshot(
+        trackerRef.current!,
         base,
         (draft) => applyUpdater(draft, updater),
-        tracker.options
-      );
-    });
+        optionsRef.current
+      )
+    );
   }, []);
 
-  const patches = usePatches(trackerRef, state, options);
+  const patches = usePatches(trackerRef, state, options?.enablePatches);
   return (
     patches
       ? [state.value, updateState, ...patches]
@@ -402,7 +408,7 @@ function useMutativeReducer<
       value: initializer ? initializer(arg) : arg,
     })
   );
-  const patches = usePatches(trackerRef, state, options);
+  const patches = usePatches(trackerRef, state, options?.enablePatches);
   return (
     patches ? [state.value, dispatch, ...patches] : [state.value, dispatch]
   ) as ReducerResult<S, A, O, F>;

@@ -173,6 +173,48 @@ describe('patch paths', () => {
     }
   });
 
+  it('applies updated options when a layout effect updates state', () => {
+    const increment = (draft: typeof initial) => {
+      draft.a += 1;
+    };
+    const { result, rerender } = renderHook(
+      ({ active }: { active: boolean }) => {
+        const config = {
+          enableAutoFreeze: active,
+          enablePatches: active && options.enablePatches,
+        };
+        const state = useMutative(initial, config);
+        const reducer = useMutativeReducer(
+          increment,
+          initial,
+          undefined,
+          config
+        );
+        const [stateValue, updateState] = state;
+        const [, dispatchAction] = reducer;
+        React.useLayoutEffect(() => {
+          if (active && stateValue.a === 0) {
+            updateState(increment);
+            dispatchAction(undefined);
+          }
+        }, [active, stateValue.a, updateState, dispatchAction]);
+        return [state, reducer] as const;
+      },
+      { initialProps: { active: false } }
+    );
+    const [[, setState], [, dispatch]] = result.current;
+    rerender({ active: true });
+
+    expect(result.current[0][1]).toBe(setState);
+    expect(result.current[1][1]).toBe(dispatch);
+    for (const [state, , patches, inversePatches] of result.current) {
+      expect(state).toEqual({ a: 1, b: 0 });
+      expect(Object.isFrozen(state)).toBe(true);
+      expect(patches).toEqual([{ op: 'replace', path: '/a', value: 1 }]);
+      expect(inversePatches).toEqual([{ op: 'replace', path: '/a', value: 0 }]);
+    }
+  });
+
   it('uses the empty JSON Pointer for replacements within a batch', () => {
     const replacement = { a: 1, b: 0 };
     const { result } = renderHook(
