@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
-import { vi } from 'vitest';
+import { expectTypeOf, vi } from 'vitest';
 import { act, render, renderHook } from '@testing-library/react';
 import { rawReturn, type Draft, apply } from 'mutative';
 import React, { useState } from 'react';
@@ -1318,11 +1318,57 @@ describe('useMutativeReducer', () => {
     act(() => result.current.reverse());
 
     const { items, inferredItems, patches, inverse } = result.current;
+    expectTypeOf(items).toEqualTypeOf<typeof initial>();
+    expectTypeOf(inferredItems).toEqualTypeOf<typeof initial>();
     expect(items).toEqual([{ id: 2 }, { id: 1 }]);
     expect(inferredItems).toEqual([{ id: 2 }, { id: 1 }]);
     expect(initial).toEqual([{ id: 1 }, { id: 2 }]);
     expect(apply(initial, patches)).toEqual(items);
     expect(apply(items, inverse)).toEqual(initial);
+  });
+
+  it('infers replacement state when the initial value is an empty array', () => {
+    const append = (items: string[], item: string) => [...items, item];
+    const appendToList = (state: { items: string[] }, item: string) => ({
+      items: append(state.items, item),
+    });
+    const { result } = renderHook(() => ({
+      direct: useMutativeReducer(append, []),
+      lazy: useMutativeReducer(append, 0, () => []),
+      nested: useMutativeReducer(appendToList, { items: [] }),
+    }));
+    const { direct, lazy, nested } = result.current;
+    expectTypeOf(direct[0]).toEqualTypeOf<string[]>();
+    expectTypeOf(lazy[0]).toEqualTypeOf<string[]>();
+    expectTypeOf(nested[0]).toEqualTypeOf<{ items: string[] }>();
+    expectTypeOf(direct[1]).parameter(0).toEqualTypeOf<string>();
+    act(() => {
+      direct[1]('a');
+      lazy[1]('b');
+      nested[1]('c');
+    });
+    expect(result.current.direct[0]).toEqual(['a']);
+    expect(result.current.lazy[0]).toEqual(['b']);
+    expect(result.current.nested[0]).toEqual({ items: ['c'] });
+  });
+
+  it('infers the entire state union from a replacement reducer', () => {
+    type State = { status: 'idle' } | { status: 'ready'; value: number };
+    const load = (_state: State, value: number): State => ({
+      status: 'ready',
+      value,
+    });
+    const { result } = renderHook(() =>
+      useMutativeReducer(load, { status: 'idle' }, undefined, {
+        enablePatches: true,
+      })
+    );
+    expectTypeOf(result.current[0]).toEqualTypeOf<State>();
+    act(() => result.current[1](42));
+    const [state, , patches, inverse] = result.current;
+    expect(state).toEqual({ status: 'ready', value: 42 });
+    expect(apply({ status: 'idle' }, patches)).toEqual(state);
+    expect(apply(state, inverse)).toEqual({ status: 'idle' });
   });
 
   it('[useMutativeReducer] with initializer', () => {

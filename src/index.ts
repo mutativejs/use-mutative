@@ -90,17 +90,15 @@ function assertSynchronous(value: unknown) {
 function updateSnapshot<S>(
   tracker: PatchesTracker,
   base: Snapshot,
-  recipe: (
-    draft: Draft<S>
-  ) => void | [S][S extends any ? 0 : never] | Draft<S> | undefined,
+  recipe: DraftFunction<S>,
   options?: Options<PatchesOptions, boolean>
 ) {
-  const result = create(
+  const result = create<S, boolean, PatchesOptions>(
     base.value as S,
     (draft: Draft<S>) => {
       const value = recipe(draft);
       assertSynchronous(value);
-      return value as void | S;
+      return value;
     },
     options
   );
@@ -289,10 +287,18 @@ type ReducerResult<
     ? [Immutable<S>, Dispatch<A>]
     : [S, Dispatch<A>];
 
+// Infer S from the initial state first. Inferring it from a returned generic
+// draft (e.g. draft.reverse()) would make the next draft a Draft<Draft<S>>.
 type Reducer<S, A> = (
   draftState: Draft<S>,
   action: A
 ) => void | [S][S extends any ? 0 : never] | Draft<S> | undefined;
+
+/** @inline */
+type ReplacementReducer<S, A> = (
+  draft: Draft<S>,
+  action: A
+) => void | S | undefined;
 
 function useMutativeReducer<
   S,
@@ -327,6 +333,46 @@ function useMutativeReducer<
   O extends PatchesOptions = false,
 >(
   reducer: Reducer<S, A>,
+  initialState: S,
+  initializer?: undefined,
+  options?: Options<O, F>
+): ReducerResult<S, A, O, F>;
+
+// A replacement can describe more states than the initializer (e.g. [] or
+// one member of a union). In that case also infer S from the return type.
+function useMutativeReducer<
+  S,
+  A,
+  I,
+  F extends boolean = false,
+  O extends PatchesOptions = false,
+>(
+  reducer: ReplacementReducer<S, A>,
+  initializerArg: S & I,
+  initializer: (arg: S & I) => S,
+  options?: Options<O, F>
+): ReducerResult<S, A, O, F>;
+
+function useMutativeReducer<
+  S,
+  A,
+  I,
+  F extends boolean = false,
+  O extends PatchesOptions = false,
+>(
+  reducer: ReplacementReducer<S, A>,
+  initializerArg: I,
+  initializer: (arg: I) => S,
+  options?: Options<O, F>
+): ReducerResult<S, A, O, F>;
+
+function useMutativeReducer<
+  S,
+  A,
+  F extends boolean = false,
+  O extends PatchesOptions = false,
+>(
+  reducer: ReplacementReducer<S, A>,
   initialState: S,
   initializer?: undefined,
   options?: Options<O, F>
