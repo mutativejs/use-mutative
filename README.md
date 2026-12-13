@@ -84,11 +84,15 @@ export function useTodos() {
 }
 ```
 
-When you edit a draft, return nothing. The braces around `draft.push(text)` keep the updater from returning the new array length. The updater must be [synchronous](#asynchronous-work).
+When you edit a draft, you can return nothing or return the root draft itself, as in `updateTodos((draft) => draft.reverse())`. The braces around `draft.push(text)` keep the updater from returning the new array length. The updater must be [synchronous](#asynchronous-work).
+
+The setter keeps its identity when options change. If you call it during the same component's render, in a callback ref, or in a child's layout effect, the update uses the new options. A suspended render leaves the visible tree's options intact.
+
+Keep updaters pure. When you call the setter in an event handler, it may evaluate the updater immediately with the last committed options, even if the handler also schedules an options change. React can replay the updater on a different state.
 
 ### useMutativeReducer()
 
-`useMutativeReducer(reducer, initializerArg, initializer?, options?)` returns `[state, dispatch]` by default. For each action, the reducer can edit the draft and return nothing, or return a replacement state. The reducer must also be [synchronous](#asynchronous-work).
+`useMutativeReducer(reducer, initializerArg, initializer?, options?)` returns `[state, dispatch]` by default. For each action, the reducer can edit the draft or return a replacement state. As with an updater, a reducer that edits the draft can return nothing or return the root draft. The reducer must also be [synchronous](#asynchronous-work).
 
 ```tsx
 import { rawReturn, type Draft } from 'mutative';
