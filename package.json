@@ -1,6 +1,6 @@
 {
   "name": "use-mutative",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "React hooks for immutable state updates with Mutative. Edit drafts directly and optionally generate patches and inverse patches.",
   "main": "dist/index.cjs.js",
   "unpkg": "dist/index.umd.js",
