@@ -87,7 +87,9 @@ function assertSynchronous(value: unknown) {
 function updateSnapshot<S>(
   tracker: PatchesTracker,
   base: Snapshot,
-  recipe: (draft: Draft<S>) => void | S,
+  recipe: (
+    draft: Draft<S>
+  ) => void | [S][S extends any ? 0 : never] | Draft<S> | undefined,
   options?: Options<PatchesOptions, boolean>
 ) {
   const result = create(
@@ -95,7 +97,7 @@ function updateSnapshot<S>(
     (draft: Draft<S>) => {
       const value = recipe(draft);
       assertSynchronous(value);
-      return value;
+      return value as void | S;
     },
     options
   );
@@ -281,7 +283,10 @@ type ReducerResult<
     ? [Immutable<S>, Dispatch<A>]
     : [S, Dispatch<A>];
 
-type Reducer<S, A> = (draftState: Draft<S>, action: A) => void | S | undefined;
+type Reducer<S, A> = (
+  draftState: Draft<S>,
+  action: A
+) => void | [S][S extends any ? 0 : never] | Draft<S> | undefined;
 
 function useMutativeReducer<
   S,

@@ -1252,6 +1252,37 @@ describe('useMutativeReducer', () => {
     });
   });
 
+  it('[useMutativeReducer] accepts a generic reducer that returns its draft', () => {
+    function useList<T>(initial: T[]) {
+      const [items, dispatch, patches, inverse] = useMutativeReducer(
+        (draft: Draft<T[]>, _action: 'reverse') => draft.reverse(),
+        initial,
+        undefined,
+        { enablePatches: true }
+      );
+      const [inferredItems, dispatchInferred] = useMutativeReducer(
+        (draft, _action: 'reverse') => draft.reverse(),
+        initial
+      );
+      const reverse = () => {
+        dispatch('reverse');
+        dispatchInferred('reverse');
+      };
+      return { items, inferredItems, reverse, patches, inverse };
+    }
+
+    const initial = [{ id: 1 }, { id: 2 }];
+    const { result } = renderHook(() => useList(initial));
+    act(() => result.current.reverse());
+
+    const { items, inferredItems, patches, inverse } = result.current;
+    expect(items).toEqual([{ id: 2 }, { id: 1 }]);
+    expect(inferredItems).toEqual([{ id: 2 }, { id: 1 }]);
+    expect(initial).toEqual([{ id: 1 }, { id: 2 }]);
+    expect(apply(initial, patches)).toEqual(items);
+    expect(apply(items, inverse)).toEqual(initial);
+  });
+
   it('[useMutativeReducer] with initializer', () => {
     const { result } = renderHook(() =>
       useMutativeReducer(reducer, initState, (state) => {
