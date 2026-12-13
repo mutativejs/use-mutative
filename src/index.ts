@@ -237,16 +237,39 @@ function useStateSnapshot(initial: unknown): [Snapshot, Dispatch<StateAction>] {
 
 const useSnapshot = supportsInsertion ? useStateSnapshot : useReducerSnapshot;
 
+// Inline options, including patch formats, can be new objects on each render.
+function sameOptions(a?: StateOptions, b?: StateOptions) {
+  if (a === b) return true;
+  const left = a?.enablePatches ?? false;
+  const right = b?.enablePatches ?? false;
+  return (
+    a?.mark === b?.mark &&
+    a?.strict === b?.strict &&
+    a?.enableAutoFreeze === b?.enableAutoFreeze &&
+    (left === right ||
+      (typeof left === 'object' &&
+        typeof right === 'object' &&
+        left.pathAsArray === right.pathAsArray &&
+        left.arrayLengthAssignment === right.arrayLengthAssignment))
+  );
+}
+
 function createStateQueue() {
   const trackerRef: { current: PatchesTracker | null } = { current: null };
   let committed: { state: Snapshot; options?: StateOptions } | undefined;
   let rendering: { options?: StateOptions } | undefined;
   let idle = false;
+  let optionsChanged = false;
+
+  function clearOptionsChange() {
+    optionsChanged = false;
+  }
 
   // Remember only which action finished on each snapshot. A native eager
   // evaluation starts a fresh chain even after React discards a render.
   const settled = new WeakMap<Snapshot, object>();
   let latest: object | undefined;
+
   function run(base: Snapshot, updater: unknown, options?: StateOptions) {
     return updateSnapshot(
       trackerRef.current!,
@@ -263,18 +286,28 @@ function createStateQueue() {
     // uncommitted options, including on a render-phase retry.
     beginRender(options?: StateOptions) {
       rendering = { options };
-      idle = false;
+      // A render can suspend or bail out without a commit. Leave the
+      // queue idle, but defer to React if a render-phase setter could
+      // require different options from the visible tree.
+      optionsChanged = !sameOptions(committed?.options, options);
+      if (optionsChanged && idle && supportsInsertion) {
+        // A render-phase setter runs synchronously. If the render never
+        // commits, release the guard before the next event. Refs and layout
+        // effects already see committed options via useInsertionEffect.
+        Promise.resolve().then(clearOptionsChange);
+      }
     },
     endRender() {
       rendering = undefined;
     },
     commit(state: Snapshot, options?: StateOptions) {
       committed = { state, options };
+      clearOptionsChange();
       idle = !latest || settled.get(state) === latest;
     },
     dispatch(updater: unknown, send: Dispatch<StateAction>) {
       let cached: { base: Snapshot; next: Snapshot } | undefined;
-      if (idle && committed) {
+      if (idle && committed && !optionsChanged) {
         const { state, options } = committed;
         try {
           const next = run(state, updater, options);
@@ -290,7 +323,8 @@ function createStateQueue() {
       idle = false;
       // A suspended or failed update can unwind the hook before endRender().
       rendering = undefined;
-      send((base, options) => {
+      send((state, options) => {
+        let base = state;
         const eager = !rendering;
         if (eager && supportsInsertion && committed) {
           // The last rendered state can include an abandoned render-phase
@@ -304,8 +338,20 @@ function createStateQueue() {
         // Never certify an urgent update that skipped an earlier transition.
         if (eager || cached?.base === base || settled.get(base) === previous) {
           settled.set(next, token);
+          // A no-op can also bail out during render, without running an
+          // effect. Only the last action on the visible state may restore idle.
+          if (
+            latest === token &&
+            state === committed?.state &&
+            next === state &&
+            (eager || !optionsChanged)
+          ) {
+            idle = true;
+          }
         }
-        if (eager) cached = { base, next };
+        if (eager) {
+          cached = { base, next };
+        }
         return next;
       });
     },

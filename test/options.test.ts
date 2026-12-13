@@ -107,6 +107,32 @@ it('uses the current freeze and patch options for render-phase updates', () => {
   ]);
 });
 
+it('uses the new patch format when only that option changes during render', () => {
+  const { result, rerender } = renderHook(
+    ({ size }: { size: number }) => {
+      const value = useMutative([1, 2, 3], {
+        enablePatches: {
+          pathAsArray: size === 3,
+          arrayLengthAssignment: size !== 1,
+        },
+      });
+      if (value[0].length > size) {
+        value[1]((draft) => {
+          draft.pop();
+        });
+      }
+      return value;
+    },
+    { initialProps: { size: 3 } }
+  );
+  rerender({ size: 2 });
+  expect(result.current[2]).toEqual([
+    { op: 'replace', path: '/length', value: 2 },
+  ]);
+  rerender({ size: 1 });
+  expect(result.current[2]).toEqual([{ op: 'remove', path: '/1' }]);
+});
+
 it('can disable strict mode in the render that reads a class instance', () => {
   const { result, rerender } = renderHook(
     ({ strict }: { strict: boolean }) => {
@@ -160,7 +186,126 @@ it('skips no-op renders after a render-phase edit in Strict Mode', () => {
   expect(renders).not.toHaveBeenCalled();
 });
 
+it('skips no-op renders after an unrelated reducer bails out', () => {
+  const renders = vi.fn<() => void>();
+  const { result } = renderHook(() => {
+    renders();
+    const [, dispatch] = React.useReducer((n: number) => n, 0);
+    const [state, update] = useMutative({ n: 0 });
+    return { dispatch, state, update };
+  });
+  const { dispatch, state, update } = result.current;
+  act(() => dispatch());
+  renders.mockClear();
+  act(() => update(state));
+  act(() => update(() => {}));
+  expect(renders).not.toHaveBeenCalled();
+});
+
 describe.skipIf(!('startTransition' in React))('concurrent rendering', () => {
+  it.each(['props', 'local state', 'local state and options'])(
+    'skips no-op renders while a change to %s suspends',
+    async (source) => {
+      const changeOptions = source === 'local state and options';
+      const pending = new Promise<never>(() => {});
+      const renders = vi.fn<() => void>();
+      const suspended = vi.fn<() => void>();
+      const { result, rerender } = renderHook(
+        ({ blocked }: { blocked: boolean }) => {
+          renders();
+          const [local, setLocal] = React.useState(false);
+          const [state, update] = useMutative(
+            { value: 0 },
+            {
+              enableAutoFreeze: blocked || (changeOptions && local),
+              enablePatches: { pathAsArray: false },
+            }
+          );
+          if (blocked || local) {
+            suspended();
+            throw pending;
+          }
+          return { state, update, setLocal };
+        },
+        {
+          initialProps: { blocked: false },
+          wrapper: ({ children }) =>
+            React.createElement(React.Suspense, { fallback: null }, children),
+        }
+      );
+      const { state, update, setLocal } = result.current;
+      act(() =>
+        React.startTransition(() => {
+          if (source === 'props') rerender({ blocked: true });
+          else setLocal(true);
+        })
+      );
+      expect(suspended).toHaveBeenCalled();
+      if (changeOptions) {
+        // This call can run before React yields to the next event. If
+        // React skips its commit, later no-ops must still bail out.
+        await act(async () => update(() => {}));
+      }
+      renders.mockClear();
+      suspended.mockClear();
+      act(() => update(state));
+      act(() => update(() => {}));
+      act(() => update(() => {}));
+      expect(renders).not.toHaveBeenCalled();
+      expect(suspended).not.toHaveBeenCalled();
+      expect(Object.isFrozen(state)).toBe(false);
+    }
+  );
+
+  it('keeps the visible setter idle across Strict Mode retries and a suspended option change', async () => {
+    const pending = new Promise<never>(() => {});
+    const renders = vi.fn<() => void>();
+    const suspended = vi.fn<() => void>();
+    const { result, rerender } = renderHook(
+      ({ target }: { target: number }) => {
+        renders();
+        const [blocked, setBlocked] = React.useState(false);
+        const [state, update] = useMutative(
+          { value: 0 },
+          { enableAutoFreeze: blocked }
+        );
+        if (state.value !== target) {
+          update((draft) => {
+            draft.value = target;
+          });
+        }
+        if (blocked) {
+          suspended();
+          throw pending;
+        }
+        return { state, update, setBlocked };
+      },
+      {
+        initialProps: { target: 0 },
+        wrapper: ({ children }) =>
+          React.createElement(
+            React.StrictMode,
+            null,
+            React.createElement(React.Suspense, { fallback: null }, children)
+          ),
+      }
+    );
+    rerender({ target: 1 });
+    const { state, update, setBlocked } = result.current;
+    expect(state.value).toBe(1);
+    // React can skip the commit for this no-op. The next event still
+    // needs to be able to bail out without retrying the suspended tree.
+    act(() => update(() => {}));
+    await act(async () => React.startTransition(() => setBlocked(true)));
+    expect(suspended).toHaveBeenCalled();
+    renders.mockClear();
+    act(() => update(state));
+    act(() => update(() => {}));
+    act(() => update(() => {}));
+    expect(renders).not.toHaveBeenCalled();
+    expect(Object.isFrozen(state)).toBe(false);
+  });
+
   it.each([false, true])(
     'isolates a suspended render from the visible tree (render-phase edit: %s)',
     (edit) => {
