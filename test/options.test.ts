@@ -127,6 +127,39 @@ it('can disable strict mode in the render that reads a class instance', () => {
   expect(result.current.value).toBe(0);
 });
 
+it('skips no-op renders after a render-phase edit in Strict Mode', () => {
+  const renders = vi.fn<() => void>();
+  const { result, rerender } = renderHook(
+    ({ target }: { target: number }) => {
+      renders();
+      const [state, update] = useMutative({ value: 0, count: 0 });
+      if (state.value !== target) {
+        update((draft) => {
+          draft.value = target;
+        });
+      }
+      return { state, update };
+    },
+    { initialProps: { target: 0 }, wrapper: React.StrictMode }
+  );
+  const { update } = result.current;
+  rerender({ target: 1 });
+  expect(result.current.state.value).toBe(1);
+  renders.mockClear();
+  act(() => update(result.current.state));
+  act(() => update(() => {}));
+  expect(renders).not.toHaveBeenCalled();
+  act(() =>
+    update((draft) => {
+      draft.count++;
+    })
+  );
+  expect(result.current.state.count).toBe(1);
+  renders.mockClear();
+  act(() => update(() => {}));
+  expect(renders).not.toHaveBeenCalled();
+});
+
 describe.skipIf(!('startTransition' in React))('concurrent rendering', () => {
   it.each([false, true])(
     'isolates a suspended render from the visible tree (render-phase edit: %s)',
@@ -134,12 +167,14 @@ describe.skipIf(!('startTransition' in React))('concurrent rendering', () => {
       const initial = { box: new Box(), visible: 0 };
       const pending = new Promise<never>(() => {});
       const suspended = vi.fn<() => void>();
+      const renders = vi.fn<() => void>();
       const commits: Result<typeof initial, true, boolean>[] = [];
       function Blocker(): never {
         suspended();
         throw pending;
       }
       function Parent({ blocked }: { blocked: boolean }) {
+        renders();
         const result = useMutative(initial, {
           mark: blocked ? markBox : undefined,
           enableAutoFreeze: blocked,
@@ -188,12 +223,20 @@ describe.skipIf(!('startTransition' in React))('concurrent rendering', () => {
       expect(apply(initial, patches)).toEqual(state);
       expect(apply(state, inverse)).toEqual(initial);
 
-      // A discarded render-phase update may leave a gap in the queue.
-      // React should still bail out of a redundant commit.
       rerender(tree(false));
+      act(() =>
+        update((draft) => {
+          draft.visible++;
+        })
+      );
+      expect(container.textContent).toBe('0/2');
       const count = commits.length;
-      act(() => update(state));
+      renders.mockClear();
+      act(() => update(commits.at(-1)![0]));
+      act(() => update(() => {}));
+      act(() => update(() => {}));
       expect(commits).toHaveLength(count);
+      expect(renders).not.toHaveBeenCalled();
     }
   );
 

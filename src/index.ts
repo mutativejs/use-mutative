@@ -7,7 +7,7 @@ import {
   type Draft,
   type PatchesOptions,
 } from 'mutative';
-import {
+import React, {
   useState,
   useReducer,
   useCallback,
@@ -212,23 +212,41 @@ function applyUpdater(draft: unknown, updater: unknown) {
 
 type StateOptions = Options<PatchesOptions, boolean>;
 
-interface StateUpdate {
-  id: number;
-  updater: unknown;
-  eager?: { base: Snapshot; next: Snapshot };
+// React 16 and 17 can eagerly evaluate useReducer with the current render's
+// reducer. On newer versions only useState provides that bailout. Publish
+// its committed state before refs and child layout effects can call the setter.
+const useSnapshotEffect = React.useInsertionEffect ?? useIsomorphicLayoutEffect;
+const supportsInsertion = typeof React.useInsertionEffect === 'function';
+type StateAction = (base: Snapshot, options?: StateOptions) => Snapshot;
+
+function initSnapshot(value: unknown): Snapshot {
+  return { value: typeof value === 'function' ? value() : value };
 }
 
-/**
- * React's reducer supplies the options of the render applying an update.
- * Keep the setter's eager no-op bailout only when all earlier updates have
- * committed. An update that is a no-op now can matter after a transition.
- */
-function createStateQueue() {
-  let idle: { state: Snapshot; options?: StateOptions } | undefined;
-  let lastDispatched = 0;
-  const lastApplied = new WeakMap<Snapshot, number>();
-  const trackerRef: { current: PatchesTracker | null } = { current: null };
+function useReducerSnapshot(initial: unknown, options?: StateOptions) {
+  return useReducer(
+    (base: Snapshot, action: StateAction) => action(base, options),
+    initial,
+    initSnapshot
+  );
+}
 
+function useStateSnapshot(initial: unknown): [Snapshot, Dispatch<StateAction>] {
+  return useState(() => initSnapshot(initial));
+}
+
+const useSnapshot = supportsInsertion ? useStateSnapshot : useReducerSnapshot;
+
+function createStateQueue() {
+  const trackerRef: { current: PatchesTracker | null } = { current: null };
+  let committed: { state: Snapshot; options?: StateOptions } | undefined;
+  let rendering: { options?: StateOptions } | undefined;
+  let idle = false;
+
+  // Remember only which action finished on each snapshot. A native eager
+  // evaluation starts a fresh chain even after React discards a render.
+  const settled = new WeakMap<Snapshot, object>();
+  let latest: object | undefined;
   function run(base: Snapshot, updater: unknown, options?: StateOptions) {
     return updateSnapshot(
       trackerRef.current!,
@@ -240,47 +258,56 @@ function createStateQueue() {
 
   return {
     trackerRef,
-    beginRender() {
-      // A child ref or layout effect can run before our layout effect. Only
-      // invalidate the cache here. A suspended render must never publish
-      // its options or state to the visible tree.
-      idle = undefined;
+    // React calls a functional update either synchronously during dispatch
+    // or while this hook is reading its state. Only the latter may use
+    // uncommitted options, including on a render-phase retry.
+    beginRender(options?: StateOptions) {
+      rendering = { options };
+      idle = false;
+    },
+    endRender() {
+      rendering = undefined;
     },
     commit(state: Snapshot, options?: StateOptions) {
-      // A discarded render-phase update can leave a gap. In that case
-      // leave no-op detection to React, just as for a pending transition.
-      if ((lastApplied.get(state) ?? 0) === lastDispatched) {
-        idle = { state, options };
-      }
+      committed = { state, options };
+      idle = !latest || settled.get(state) === latest;
     },
-    dispatch(updater: unknown, send: Dispatch<StateUpdate>) {
-      let eager: StateUpdate['eager'];
-      if (idle) {
-        const { state, options } = idle;
+    dispatch(updater: unknown, send: Dispatch<StateAction>) {
+      let cached: { base: Snapshot; next: Snapshot } | undefined;
+      if (idle && committed) {
+        const { state, options } = committed;
         try {
           const next = run(state, updater, options);
           if (next === state) return;
-          eager = { base: state, next };
+          cached = { base: state, next };
         } catch {
-          // Let the reducer throw in render so error boundaries can handle it.
+          // Let React handle errors during render.
         }
       }
-      idle = undefined;
-      send({ id: ++lastDispatched, updater, eager });
-    },
-    reduce(state: Snapshot, action: StateUpdate, options?: StateOptions) {
-      // Reuse an eager result only on its original base. A rebase needs to
-      // evaluate the recipe against the new state.
-      const next =
-        action.eager?.base === state
-          ? action.eager.next
-          : run(state, action.updater, options);
-      // An urgent update can skip a transition, and Strict Mode may evaluate
-      // a reducer twice. Only consecutive actions can establish an idle queue.
-      if ((lastApplied.get(state) ?? 0) === action.id - 1) {
-        lastApplied.set(next, action.id);
-      }
-      return next;
+      const previous = latest;
+      const token = {};
+      latest = token;
+      idle = false;
+      // A suspended or failed update can unwind the hook before endRender().
+      rendering = undefined;
+      send((base, options) => {
+        const eager = !rendering;
+        if (eager && supportsInsertion && committed) {
+          // The last rendered state can include an abandoned render-phase
+          // edit. Eager updates start from the state the user can see.
+          base = committed.state;
+          options = committed.options;
+        }
+        if (rendering) options = rendering.options;
+        const next =
+          cached?.base === base ? cached.next : run(base, updater, options);
+        // Never certify an urgent update that skipped an earlier transition.
+        if (eager || cached?.base === base || settled.get(base) === previous) {
+          settled.set(next, token);
+        }
+        if (eager) cached = { base, next };
+        return next;
+      });
     },
   };
 }
@@ -321,22 +348,14 @@ function useMutative<
   options?: Options<O, F>
 ) {
   const [queue] = useState(createStateQueue);
-  queue.beginRender();
-  const [state, send] = useReducer(
-    (base: Snapshot, action: StateUpdate) =>
-      queue.reduce(base, action, options),
-    initialValue,
-    (initial) => ({
-      value: typeof initial === 'function' ? initial() : initial,
-    })
-  );
-  useIsomorphicLayoutEffect(() => {
+  queue.beginRender(options);
+  const [state, send] = useSnapshot(initialValue, options);
+  queue.endRender();
+  useSnapshotEffect(() => {
     queue.commit(state, options);
   });
   const updateState = useCallback(
-    (updater: unknown) => {
-      queue.dispatch(updater, send);
-    },
+    (updater: unknown) => queue.dispatch(updater, send),
     [queue, send]
   );
 
