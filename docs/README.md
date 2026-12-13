@@ -194,6 +194,8 @@ Keep these changes in mind when [migrating to Mutative v2](https://mutative.js.o
 
 ## Performance
 
+When `useMutative` has no pending updates, passing the current value to the setter or leaving the draft unchanged can skip a render. If a transition is pending, React may need to replay the update. For example, resetting a count to `0` can still matter when the visible count is `0` and a pending transition increments it.
+
 [Mutative's benchmarks](https://mutative.js.org/docs/getting-started/performance/) measure data updates with Mutative, Immer, and hand-written reducers. They exclude React scheduling and rendering. To measure the effect on your app, profile a representative interaction with your own state and patch settings.
 
 ## License
