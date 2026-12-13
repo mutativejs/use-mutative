@@ -212,20 +212,20 @@ function applyUpdater(draft: unknown, updater: unknown) {
 
 type StateOptions = Options<PatchesOptions, boolean>;
 
-// React 16 and 17 can eagerly evaluate useReducer with the current render's
-// reducer. On newer versions only useState provides that bailout. Publish
-// its committed state before refs and child layout effects can call the setter.
+// React 18+ can publish the committed state before refs and child layout
+// effects call the setter. Use the native useState bailout on those versions.
 const useSnapshotEffect = React.useInsertionEffect ?? useIsomorphicLayoutEffect;
 const supportsInsertion = typeof React.useInsertionEffect === 'function';
-type StateAction = (base: Snapshot, options?: StateOptions) => Snapshot;
+type StateAction = (base: Snapshot) => Snapshot;
 
 function initSnapshot(value: unknown): Snapshot {
   return { value: typeof value === 'function' ? value() : value };
 }
 
-function useReducerSnapshot(initial: unknown, options?: StateOptions) {
+function useReducerSnapshot(initial: unknown) {
+  // A fresh reducer makes React 16/17 re-evaluate updates during render.
   return useReducer(
-    (base: Snapshot, action: StateAction) => action(base, options),
+    (base: Snapshot, action: StateAction) => action(base),
     initial,
     initSnapshot
   );
@@ -323,16 +323,18 @@ function createStateQueue() {
       idle = false;
       // A suspended or failed update can unwind the hook before endRender().
       rendering = undefined;
-      send((state, options) => {
-        let base = state;
+      send((state) => {
         const eager = !rendering;
-        if (eager && supportsInsertion && committed) {
-          // The last rendered state can include an abandoned render-phase
-          // edit. Eager updates start from the state the user can see.
-          base = committed.state;
-          options = committed.options;
+        if (eager && !supportsInsertion && (optionsChanged || !committed)) {
+          // Early React 16 may still have the previous reducer during a ref
+          // or child layout effect. Force a render with the current reducer
+          // before evaluating a recipe that could need a new mark.
+          return { value: state.value };
         }
-        if (rendering) options = rendering.options;
+        // The last rendered state can include an abandoned render-phase
+        // edit. Eager updates start from the state the user can see.
+        const base = eager && committed ? committed.state : state;
+        const options = rendering ? rendering.options : committed?.options;
         const next =
           cached?.base === base ? cached.next : run(base, updater, options);
         // Never certify an urgent update that skipped an earlier transition.
@@ -351,6 +353,9 @@ function createStateQueue() {
         }
         if (eager) {
           cached = { base, next };
+          // React 16.8 can also compare against the state from before a
+          // render-phase edit. Its fresh reducer will replay the action.
+          if (!supportsInsertion && next === base) return state;
         }
         return next;
       });
@@ -395,7 +400,7 @@ function useMutative<
 ) {
   const [queue] = useState(createStateQueue);
   queue.beginRender(options);
-  const [state, send] = useSnapshot(initialValue, options);
+  const [state, send] = useSnapshot(initialValue);
   queue.endRender();
   useSnapshotEffect(() => {
     queue.commit(state, options);

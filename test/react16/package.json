@@ -1,0 +1,8 @@
+{
+  "name": "use-mutative-test-react16",
+  "private": true,
+  "devDependencies": {
+    "react": "16.8.0",
+    "react-dom": "16.8.0"
+  }
+}
